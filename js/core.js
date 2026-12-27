@@ -30,6 +30,7 @@
     "Instagram Reels": 2200,
     "Instagram Carousel": 2200,
     "Instagram Post": 2200,
+    "Facebook": 63206,
     "LinkedIn": 3000,
     "X / Twitter": 280,
     "YouTube Shorts": 100

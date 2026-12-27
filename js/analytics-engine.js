@@ -314,7 +314,167 @@
     return [headers.join(","), ...lines].join("\n");
   }
 
+  const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+  const TIME_WINDOWS = [
+    { key: "morning", label: "Morning (06–11)", short: "06–11", defaultSlot: "09:00" },
+    { key: "midday", label: "Midday (11–15)", short: "11–15", defaultSlot: "13:00" },
+    { key: "evening", label: "Evening (15–20)", short: "15–20", defaultSlot: "18:30" },
+    { key: "night", label: "Night (20–24)", short: "20–24", defaultSlot: "21:00" }
+  ];
+
+  function parseHourFromRow(row = {}) {
+    if (Number.isFinite(Number(row.hour)) && row.hour !== "" && row.hour !== null) {
+      const h = Math.floor(Number(row.hour));
+      return h >= 0 && h <= 23 ? h : null;
+    }
+    const rawTime = String(row.postedTime || row.time || "").trim();
+    const m = rawTime.match(/^(\d{1,2}):(\d{2})/);
+    if (m) {
+      const h = Number(m[1]);
+      return h >= 0 && h <= 23 ? h : null;
+    }
+    const dt = String(row.date || "").match(/T(\d{2}):\d{2}/);
+    if (dt) {
+      const h = Number(dt[1]);
+      return h >= 0 && h <= 23 ? h : null;
+    }
+    return null;
+  }
+
+  function getTimeWindowKey(hour) {
+    if (hour === null) return null;
+    if (hour >= 6 && hour < 11) return "morning";
+    if (hour >= 11 && hour < 15) return "midday";
+    if (hour >= 15 && hour < 20) return "evening";
+    return "night";
+  }
+
+  function getWeekdayLabel(dateStr = "") {
+    const m = String(dateStr || "").match(/^(\d{4})-(\d{2})-(\d{2})/);
+    if (!m) return null;
+    const d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+    if (isNaN(d.getTime())) return null;
+    const jsDay = d.getDay(); // 0=Sun..6=Sat
+    return WEEKDAYS[jsDay === 0 ? 6 : jsDay - 1];
+  }
+
+  /**
+   * Deterministic Best-Time-to-Post Analysis from stored/imported analytics rows.
+   * Never fabricates performance when timestamps or rows are missing.
+   */
+  function analyzeBestTimeToPost(analyticsRows = [], { brandId = "", platform = "all" } = {}) {
+    const scoped = (analyticsRows || []).filter((r) => {
+      if (brandId && r.brandId !== brandId) return false;
+      if (platform && platform !== "all" && r.platform !== platform) return false;
+      return true;
+    });
+
+    const weekdayMap = new Map(WEEKDAYS.map((d) => [d, { day: d, count: 0, reach: 0, engagement: 0, avgEngagement: 0, avgEr: 0 }]));
+    const windowMap = new Map(TIME_WINDOWS.map((w) => [w.key, { ...w, count: 0, reach: 0, engagement: 0, avgEngagement: 0, avgEr: 0 }]));
+    const heatmap = [];
+    const cellMap = new Map();
+    WEEKDAYS.forEach((day) => {
+      TIME_WINDOWS.forEach((win) => {
+        const cell = { day, windowKey: win.key, windowLabel: win.label, defaultSlot: win.defaultSlot, count: 0, reach: 0, engagement: 0, avgEngagement: 0, avgEr: 0 };
+        heatmap.push(cell);
+        cellMap.set(`${day}_${win.key}`, cell);
+      });
+    });
+
+    let datedCount = 0;
+    let timestampedCount = 0;
+
+    scoped.forEach((r) => {
+      const reach = n(r.reach);
+      const eng = calcEngagement(r);
+      const day = getWeekdayLabel(r.date);
+      const hour = parseHourFromRow(r);
+      const wKey = getTimeWindowKey(hour);
+
+      if (day) {
+        datedCount += 1;
+        const wd = weekdayMap.get(day);
+        wd.count += 1;
+        wd.reach += reach;
+        wd.engagement += eng;
+      }
+      if (wKey) {
+        timestampedCount += 1;
+        const wm = windowMap.get(wKey);
+        wm.count += 1;
+        wm.reach += reach;
+        wm.engagement += eng;
+      }
+      if (day && wKey) {
+        const c = cellMap.get(`${day}_${wKey}`);
+        c.count += 1;
+        c.reach += reach;
+        c.engagement += eng;
+      }
+    });
+
+    weekdayMap.forEach((wd) => {
+      wd.avgEngagement = wd.count > 0 ? wd.engagement / wd.count : 0;
+      wd.avgEr = calcErByReach(wd.engagement, wd.reach);
+    });
+    windowMap.forEach((wm) => {
+      wm.avgEngagement = wm.count > 0 ? wm.engagement / wm.count : 0;
+      wm.avgEr = calcErByReach(wm.engagement, wm.reach);
+    });
+    heatmap.forEach((c) => {
+      c.avgEngagement = c.count > 0 ? c.engagement / c.count : 0;
+      c.avgEr = calcErByReach(c.engagement, c.reach);
+    });
+
+    const weekdayStats = Array.from(weekdayMap.values());
+    const windowStats = Array.from(windowMap.values());
+    const topSlots = heatmap
+      .filter((c) => c.count > 0)
+      .sort((a, b) => b.avgEr - a.avgEr || b.avgEngagement - a.avgEngagement)
+      .slice(0, 4);
+
+    const bestDays = weekdayStats
+      .filter((d) => d.count > 0)
+      .sort((a, b) => b.avgEr - a.avgEr || b.avgEngagement - a.avgEngagement)
+      .slice(0, 3);
+
+    let confidence = "Insufficient Data";
+    let confidenceReason = "";
+    if (timestampedCount >= 25) {
+      confidence = "High";
+      confidenceReason = `Based on ${timestampedCount} timestamped analytics entries.`;
+    } else if (timestampedCount >= 12) {
+      confidence = "Moderate";
+      confidenceReason = `Based on ${timestampedCount} timestamped entries (25+ needed for High confidence).`;
+    } else if (timestampedCount >= 5) {
+      confidence = "Low";
+      confidenceReason = `Based on ${timestampedCount} timestamped entries (12+ needed for Moderate confidence).`;
+    } else {
+      confidence = "Insufficient Data";
+      confidenceReason = datedCount > 0
+        ? `Found ${datedCount} dated row(s), but only ${timestampedCount} include posting time (HH:MM). Log or import rows with posting time (at least 5) to generate reliable time-slot recommendations.`
+        : "No stored or imported performance records yet. Add Manual Analytics entries with date and posting time (HH:MM) or import a CSV.";
+    }
+
+    return {
+      platform,
+      totalRows: scoped.length,
+      datedCount,
+      timestampedCount,
+      confidence,
+      confidenceReason,
+      hasEnoughTimeData: timestampedCount >= 5,
+      weekdayStats,
+      windowStats,
+      heatmap,
+      topSlots,
+      bestDays
+    };
+  }
+
   return {
+    WEEKDAYS,
+    TIME_WINDOWS,
     calcEngagement,
     calcErByReach,
     calcErByFollowers,
@@ -323,6 +483,7 @@
     computeAnalyticsDashboard,
     parseAnalyticsCsv,
     buildReportModel,
-    exportAnalyticsCsv
+    exportAnalyticsCsv,
+    analyzeBestTimeToPost
   };
 });

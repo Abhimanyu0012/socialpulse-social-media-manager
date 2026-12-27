@@ -7,6 +7,7 @@
   const Assistant = window.SocialPulseAssistant;
   const Backup = window.SocialPulseBackup;
   const Integrations = window.SocialPulseIntegrations;
+  const Intel = window.SocialPulseIntelligence;
   const UI = window.SocialPulseUI;
   const Demo = window.SocialPulseDemo;
 
@@ -481,12 +482,14 @@
                 }
               </div>
               <div class="fp-body">
-                <p id="fpCaptionText" style="margin:0 0 6px; white-space:pre-wrap;">${curCaption || "Caption preview appears here..."}</p>
-                <div id="fpCtaText" style="color:var(--amber); font-weight:600; font-size:12px;">${activePost?.cta || ""}</div>
-                <div id="fpHashText" style="color:var(--violet); font-size:11.5px; margin-top:4px;">${activePost?.hashtags || ""}</div>
+                <p id="fpCaptionText" style="margin:0 0 6px; white-space:pre-wrap;">${UI.esc(curCaption || "Caption preview appears here...")}</p>
+                <div id="fpCtaText" style="color:var(--amber); font-weight:600; font-size:12px;">${UI.esc(activePost?.cta || "")}</div>
+                <div id="fpHashText" style="color:var(--violet); font-size:11.5px; margin-top:4px;">${UI.esc(activePost?.hashtags || "")}</div>
               </div>
             </div>
           </div>
+
+          <div class="card" id="qualityScoreCard"></div>
 
           <div class="card">
             <div class="card-head"><h2 class="card-title">${brand.name} Posts (${posts.length})</h2></div>
@@ -513,7 +516,43 @@
       </div>
     `;
 
-    // Live sync handlers
+    // Live sync handlers + Content Quality Scoring
+    const renderQualityScoreCard = () => {
+      const box = $("qualityScoreCard");
+      if (!box || !Intel) return;
+      const res = Intel.scorePostContent({
+        title: $("poTitle").value,
+        caption: $("poCaption").value,
+        hashtags: $("poHashtags").value,
+        cta: $("poCta").value,
+        platform: $("poPlatform").value,
+        format: $("poFormat").value,
+        brand
+      });
+      const cls = res.score >= 75 ? "good" : res.score >= 50 ? "warn" : "bad";
+      const rule = Intel.getPlatformRule(res.platform);
+      box.innerHTML = `
+        <div class="score-header">
+          <div>
+            <h3 class="card-title">Content Quality Score · ${UI.esc(res.platform)}</h3>
+            <div class="muted small">${UI.esc(res.grade)} · ${UI.esc(rule.note)}</div>
+          </div>
+          <div class="score-circle ${cls}" title="${UI.esc(res.methodology)}">${res.score}</div>
+        </div>
+        <div class="score-bars">
+          ${res.categories.map((c) => `
+            <div class="score-row">
+              <span>${UI.esc(c.label)}</span>
+              <div class="score-track"><div class="score-fill" style="width:${Math.round((c.score / c.max) * 100)}%;"></div></div>
+              <span style="text-align:right; font-variant-numeric:tabular-nums;">${c.score}/${c.max}</span>
+            </div>
+          `).join("")}
+        </div>
+        ${res.strengths.length ? `<div class="muted small mt-12"><strong>Strengths:</strong> ${UI.esc(res.strengths.join(" · "))}</div>` : ""}
+        ${res.recommendations.length ? `<div class="muted small mt-8"><strong>Next Fixes:</strong> ${UI.esc(res.recommendations.join(" · "))}</div>` : ""}
+      `;
+    };
+
     const syncPreview = () => {
       editorCaptions[activeCaptionIdx] = $("poCaption").value;
       const g = Core.getCharGuidance($("poPlatform").value, editorCaptions[activeCaptionIdx]);
@@ -524,9 +563,11 @@
       $("fpCtaText").textContent = $("poCta").value;
       $("fpHashText").textContent = $("poHashtags").value;
       $("fpStatusBadge").textContent = $("poStatus").value;
+      renderQualityScoreCard();
     };
 
-    ["poCaption", "poPlatform", "poCta", "poHashtags", "poStatus"].forEach((id) => $(id).addEventListener("input", syncPreview));
+    renderQualityScoreCard();
+    ["poTitle", "poCaption", "poPlatform", "poFormat", "poCta", "poHashtags", "poStatus"].forEach((id) => $(id).addEventListener("input", syncPreview));
 
     document.querySelectorAll("[data-cap-idx]").forEach((b) => b.addEventListener("click", () => {
       editorCaptions[activeCaptionIdx] = $("poCaption").value;
@@ -649,6 +690,12 @@
 
     const [y, m, d] = calAnchor.split("-").map(Number);
     const monthLabel = new Date(y, m - 1, 1).toLocaleDateString("en-US", { month: "long", year: "numeric" });
+    const allAnalytics = await db.repos.analytics.list();
+    const btScope = calFilterBrand === "active" ? activeBrandId : "";
+    const bt = Analytics.analyzeBestTimeToPost(allAnalytics, { brandId: btScope, platform: calFilterPlatform });
+    const btText = bt.hasEnoughTimeData && bt.topSlots[0]
+      ? `Suggested Window (${bt.confidence} Confidence): ${bt.topSlots[0].day} · ${bt.topSlots[0].windowLabel} (${bt.topSlots[0].avgEr.toFixed(2)}% avg ER)`
+      : `Best Time to Post: ${bt.confidence} — ${bt.confidenceReason}`;
 
     let bodyHtml = "";
     if (calMode === "month") {
@@ -732,6 +779,10 @@
     }
 
     $("appContent").innerHTML = `
+      <div class="brand-guide-strip" style="display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap;">
+        <span>${UI.esc(btText)}</span>
+        <a href="#/analytics" class="btn btn-secondary btn-xs">View Best-Time Heatmap →</a>
+      </div>
       <div class="cal-toolbar">
         <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;">
           <button type="button" class="btn btn-secondary btn-xs ${calMode === "month" ? "active" : ""}" data-cal-mode="month">Month</button>
@@ -1060,18 +1111,43 @@
     const q = searchQuery.toLowerCase();
     const collections = Core.filterByBrand(await db.repos.hashtags.list(), brand.id)
       .filter((h) => !q || (h.tag || "").toLowerCase().includes(q) || (h.niche || "").toLowerCase().includes(q));
+    const posts = Core.filterByBrand(await db.repos.posts.list(), brand.id);
+    const existingTagString = [
+      ...collections.map((c) => c.tag || ""),
+      ...posts.map((p) => p.hashtags || "")
+    ].join(" ");
+    const defaultTopic = (brand.pillars && brand.pillars[0]) || brand.industry || "Product Growth";
+    const initSuggest = Intel ? Intel.suggestHashtags({ topic: defaultTopic, platform: "Instagram Reels", brand, existingHashtags: existingTagString }) : null;
 
     $("appContent").innerHTML = `
+      <div class="card mb-12" style="margin-bottom:16px;">
+        <div class="card-head">
+          <h2 class="card-title">Hashtag Intelligence Generator</h2>
+          <span class="badge badge-violet">${UI.esc(brand.name)}</span>
+        </div>
+        <p class="muted small">Topic-based Niche, Broad &amp; Branded hashtag suggestions with duplicate detection and alignment scoring (not live popularity or search volume).</p>
+        <div class="form-grid mt-12">
+          <div class="field"><label for="hsGenTopic">Topic / Campaign Focus</label><input type="text" id="hsGenTopic" value="${UI.esc(defaultTopic)}" placeholder="e.g. Niacinamide Barrier Routine" /></div>
+          <div class="field">
+            <label for="hsGenPlat">Target Platform</label>
+            <select id="hsGenPlat">
+              ${Object.keys(Core.PLATFORM_LIMITS).map((pl) => `<option value="${UI.esc(pl)}">${UI.esc(pl)}</option>`).join("")}
+            </select>
+          </div>
+        </div>
+        <div id="hsIntelBox" class="mt-12"></div>
+      </div>
+
       <div class="grid-2">
         <div class="card">
-          <div class="card-head"><h2 class="card-title">Create Hashtag Collection</h2><span class="badge badge-violet">${brand.name}</span></div>
+          <div class="card-head"><h2 class="card-title">Create Hashtag Collection</h2><span class="badge badge-violet">${UI.esc(brand.name)}</span></div>
           <p class="muted small">Save reusable tag sets by niche and platform. No live hashtag popularity data is invented.</p>
           <form id="hashForm" class="form-grid mt-12">
             <div class="field"><label for="hsNiche">Collection / Niche Name *</label><input type="text" id="hsNiche" required placeholder="e.g. Acne Barrier Reels" /></div>
             <div class="field">
               <label for="hsPlatform">Platform</label>
               <select id="hsPlatform">
-                ${Object.keys(Core.PLATFORM_LIMITS).map((pl) => `<option value="${pl}">${pl}</option>`).join("")}
+                ${Object.keys(Core.PLATFORM_LIMITS).map((pl) => `<option value="${UI.esc(pl)}">${UI.esc(pl)}</option>`).join("")}
               </select>
             </div>
             <div class="field full"><label for="hsTags">Hashtags (space or comma separated) *</label><textarea id="hsTags" rows="3" required placeholder="#IndianSkincare #Niacinamide #OilySkin"></textarea></div>
@@ -1081,23 +1157,93 @@
 
         <div class="card">
           <div class="card-head"><h2 class="card-title">Saved Collections (${collections.length})</h2></div>
-          <div style="display:flex; flex-direction:column; gap:10px;">
-            ${collections.map((h) => `
-              <div class="card" style="padding:12px; background:var(--surface-2);">
-                <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
-                  <div><strong>${h.niche || h.tier || "Collection"}</strong> <span class="badge badge-amber">${h.platform || "Instagram"}</span></div>
-                  <div style="display:flex; gap:6px;">
-                    <button type="button" class="btn btn-primary btn-xs" data-insert-hash="${h.id}">Insert into Composer</button>
-                    <button type="button" class="btn btn-danger btn-xs" data-del-hash="${h.id}">Delete</button>
+          ${collections.length === 0
+            ? UI.renderEmptyState({ badge: "Empty", title: "No saved hashtag collections", description: "Save a collection on the left or copy suggested tags above." })
+            : `<div style="display:flex; flex-direction:column; gap:10px;">
+                ${collections.map((h) => `
+                  <div class="card" style="padding:12px; background:var(--surface-2);">
+                    <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
+                      <div><strong>${UI.esc(h.niche || h.tier || "Collection")}</strong> <span class="badge badge-amber">${UI.esc(h.platform || "Instagram")}</span></div>
+                      <div style="display:flex; gap:6px; flex-wrap:wrap;">
+                        <button type="button" class="btn btn-secondary btn-xs" data-copy-col="${UI.esc(h.id)}">Copy</button>
+                        <button type="button" class="btn btn-primary btn-xs" data-insert-hash="${UI.esc(h.id)}">Insert into Composer</button>
+                        <button type="button" class="btn btn-danger btn-xs" data-del-hash="${UI.esc(h.id)}">Delete</button>
+                      </div>
+                    </div>
+                    <div class="muted small mt-8" style="font-family:var(--font-mono); word-break:break-word;">${UI.esc(h.tag)}</div>
                   </div>
-                </div>
-                <div class="muted small mt-8" style="font-family:var(--font-mono); word-break:break-word;">${h.tag}</div>
-              </div>
-            `).join("")}
-          </div>
+                `).join("")}
+              </div>`
+          }
         </div>
       </div>
     `;
+
+    const renderIntelBox = () => {
+      if (!Intel || !$("hsIntelBox")) return;
+      const s = Intel.suggestHashtags({
+        topic: $("hsGenTopic").value,
+        platform: $("hsGenPlat").value,
+        brand,
+        existingHashtags: existingTagString
+      });
+      const renderGroup = (title, items) => `
+        <div class="mt-12">
+          <strong class="small">${title}</strong>
+          <div class="tag-chip-row">
+            ${items.map((it) => `
+              <button type="button" class="tag-chip ${it.isDuplicate ? "dup" : ""}" data-pick-tag="${UI.esc(it.tag)}" title="${it.isDuplicate ? "Already used in workspace" : "Click to copy or append"}">
+                <span>${UI.esc(it.tag)}</span>
+                <span class="muted" style="font-size:10.5px;">${it.relevanceScore}%${it.isDuplicate ? " · dup" : ""}</span>
+              </button>
+            `).join("")}
+          </div>
+        </div>
+      `;
+      const recommendedLine = s.all.filter((x) => !x.isDuplicate).slice(0, 5).map((x) => x.tag).join(" ");
+      $("hsIntelBox").innerHTML = `
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; padding:10px 12px; border-radius:8px; background:var(--surface-2); border:1px solid var(--border);">
+          <span class="small"><strong>${UI.esc(s.platform)} Target:</strong> ${UI.esc(s.recommendedRange)} · ${UI.esc(s.guidance)}</span>
+          <div style="display:flex; gap:6px; flex-wrap:wrap;">
+            <button type="button" id="btnCopyRecTags" class="btn btn-secondary btn-xs">Copy Top Set</button>
+            <button type="button" id="btnSendRecTags" class="btn btn-primary btn-xs">Insert into Content Studio →</button>
+          </div>
+        </div>
+        ${renderGroup("Niche Tags (High Intent)", s.categories.niche)}
+        ${renderGroup("Broad Category Tags", s.categories.broad)}
+        ${renderGroup("Branded Tags", s.categories.branded)}
+        <div class="muted small mt-8">${UI.esc(s.disclaimer)}</div>
+      `;
+
+      document.querySelectorAll("[data-pick-tag]").forEach((b) => b.addEventListener("click", async () => {
+        const tag = b.dataset.pickTag;
+        $("hsTags").value = Core.insertHashtagsIntoExisting($("hsTags").value, tag);
+        try { await navigator.clipboard.writeText(tag); UI.toast(`Copied & queued ${tag}`); }
+        catch { UI.toast(`Added ${tag} to collection box`); }
+      }));
+
+      $("btnCopyRecTags")?.addEventListener("click", async () => {
+        try { await navigator.clipboard.writeText(recommendedLine); UI.toast("Copied recommended hashtag set"); }
+        catch { UI.toast("Clipboard unavailable"); }
+      });
+
+      $("btnSendRecTags")?.addEventListener("click", () => {
+        pendingInsertHashtags = recommendedLine;
+        location.hash = "#/composer";
+        UI.toast("Inserted recommended hashtags into Content Studio");
+      });
+    };
+
+    if (initSuggest) renderIntelBox();
+    $("hsGenTopic")?.addEventListener("input", renderIntelBox);
+    $("hsGenPlat")?.addEventListener("change", renderIntelBox);
+
+    document.querySelectorAll("[data-copy-col]").forEach((b) => b.addEventListener("click", async () => {
+      const col = await db.repos.hashtags.get(b.dataset.copyCol);
+      if (!col) return;
+      try { await navigator.clipboard.writeText(col.tag || ""); UI.toast("Copied collection hashtags"); }
+      catch { UI.toast("Clipboard unavailable"); }
+    }));
 
     $("hashForm").addEventListener("submit", async (e) => {
       e.preventDefault();
@@ -1377,6 +1523,7 @@
 
     const filters = { brandId: brand.id, platform: anFilterPlatform, campaignId: anFilterCampaign, dateFrom: anDateFrom, dateTo: anDateTo };
     const dash = Analytics.computeAnalyticsDashboard(allAnalytics, posts, campaigns, filters);
+    const bestTime = Analytics.analyzeBestTimeToPost(allAnalytics, { brandId: brand.id, platform: anFilterPlatform });
     const k = dash.kpis;
     const sources = Array.from(new Set(allAnalytics.map((r) => r.source || "Manual")));
     const report = Analytics.buildReportModel(brand, dash, filters, sources);
@@ -1447,12 +1594,61 @@
         </div>
       </div>
 
+      <!-- Best Time to Post & Publishing Heatmap -->
+      <div class="card" style="margin-bottom:16px;">
+        <div class="card-head">
+          <div>
+            <h3 class="card-title">Best Time to Post &amp; Publishing Heatmap</h3>
+            <div class="muted small">${UI.esc(bestTime.confidenceReason)}</div>
+          </div>
+          <span class="badge ${bestTime.hasEnoughTimeData ? "badge-emerald" : "badge-amber"}">Confidence: ${UI.esc(bestTime.confidence)}</span>
+        </div>
+        <div class="grid-2">
+          <div>
+            <strong class="small">Weekday × Time-of-Day Heatmap (Avg ER%)</strong>
+            <div class="heatmap-grid">
+              <div class="hm-head">Day</div>
+              ${Analytics.TIME_WINDOWS.map((w) => `<div class="hm-head">${UI.esc(w.short)}</div>`).join("")}
+              ${Analytics.WEEKDAYS.map((day) => `
+                <div class="hm-day">${day}</div>
+                ${Analytics.TIME_WINDOWS.map((w) => {
+                  const cell = bestTime.heatmap.find((c) => c.day === day && c.windowKey === w.key);
+                  const cls = !cell || cell.count === 0 ? "" : cell.avgEr >= 3 ? "lv2" : "lv1";
+                  const txt = cell && cell.count > 0 ? `${cell.avgEr.toFixed(1)}%` : "—";
+                  return `<div class="hm-cell ${cls}" title="${day} ${w.label}: ${cell?.count || 0} post(s), ${cell ? cell.avgEngagement.toFixed(0) : 0} avg eng">${txt}</div>`;
+                }).join("")}
+              `).join("")}
+            </div>
+          </div>
+          <div>
+            <strong class="small">Engagement by Weekday &amp; Top Windows</strong>
+            <div class="score-bars">
+              ${(() => {
+                const maxWdEng = Math.max(1, ...bestTime.weekdayStats.map((d) => d.avgEngagement));
+                return bestTime.weekdayStats.map((d) => `
+                  <div class="score-row">
+                    <span>${d.day} (${d.count})</span>
+                    <div class="score-track"><div class="score-fill" style="width:${d.count ? Math.round((d.avgEngagement / maxWdEng) * 100) : 0}%;"></div></div>
+                    <span style="text-align:right;">${d.count ? d.avgEngagement.toFixed(0) : "—"}</span>
+                  </div>
+                `).join("");
+              })()}
+            </div>
+            ${bestTime.topSlots.length
+              ? `<div class="muted small mt-12"><strong>Top Recorded Slots:</strong> ${bestTime.topSlots.slice(0, 3).map((s) => `${s.day} ${s.windowLabel} (${s.avgEr.toFixed(2)}% ER)`).join(" · ")}</div>`
+              : `<div class="muted small mt-12">Log manual analytics entries with Posting Time below to unlock time-window rankings.</div>`
+            }
+          </div>
+        </div>
+      </div>
+
       <!-- Manual Entry + CSV Import -->
       <div class="grid-2 no-print">
         <div class="card">
           <div class="card-head"><h3 class="card-title">Manual Analytics Entry</h3><span class="badge badge-emerald">IndexedDB</span></div>
           <form id="anManualForm" class="form-grid">
             <div class="field"><label>Date *</label><input type="date" id="amDate" required value="2026-12-28" /></div>
+            <div class="field"><label>Posting Time (for Best-Time)</label><input type="time" id="amTime" value="18:30" /></div>
             <div class="field"><label>Source</label><input type="text" id="amSource" value="Manual (Instagram Insights)" /></div>
             <div class="field"><label>Platform</label><select id="amPlat">${Object.keys(Core.PLATFORM_LIMITS).map((pl) => `<option value="${pl}">${pl}</option>`).join("")}</select></div>
             <div class="field"><label>Format</label><select id="amFmt">${["Reel", "Carousel", "Static Post", "Story"].map((f) => `<option value="${f}">${f}</option>`).join("")}</select></div>
@@ -1510,6 +1706,7 @@
       await db.repos.analytics.create({
         brandId: brand.id,
         date: $("amDate").value,
+        postedTime: $("amTime")?.value || "",
         source: $("amSource").value.trim() || "Manual",
         platform: $("amPlat").value,
         format: $("amFmt").value,
@@ -1569,29 +1766,33 @@
       platform: "Instagram Reels",
       tone: Assistant.TONE_SUGGESTIONS[0],
       pillar: Assistant.PILLAR_SUGGESTIONS[0],
-      audience: brand?.audience || "Target buyers"
+      audience: brand?.audience || "Target buyers",
+      objective: Assistant.OBJECTIVES[1],
+      brandVoice: brand?.voice || "",
+      brandName: brand?.name || ""
     });
 
     const renderResults = (res, platform) => {
       $("asstOutput").innerHTML = `
         <div class="card">
           <div class="card-head">
-            <h3 class="card-title">Generated Ideas &amp; Templates</h3>
+            <h3 class="card-title">Content Intelligence Output</h3>
             <span class="badge badge-amber">${UI.esc(res.providerLabel)}</span>
           </div>
           <p class="muted small"><strong>Platform Guidance (${UI.esc(platform)} · Limit ${res.platformGuidance.limit} chars):</strong> ${UI.esc(res.platformGuidance.guidance)}</p>
 
           <div class="mt-12">
-            <strong>Content Ideas</strong>
-            <ul style="margin:6px 0 0; padding-left:18px; font-size:13px;">${res.ideas.map((i) => `<li>${UI.esc(i)}</li>`).join("")}</ul>
+            <strong>Hook Ideas</strong>
+            <ul style="margin:6px 0 0; padding-left:18px; font-size:13px;">${(res.hooks || res.ideas).map((i) => `<li>${UI.esc(i)}</li>`).join("")}</ul>
           </div>
 
           <div class="mt-12">
-            <strong>Caption Variations (Send directly to Content Studio)</strong>
+            <strong>Short-Form &amp; Long-Form Variations</strong>
             <div style="display:flex; flex-direction:column; gap:8px; margin-top:6px;">
-              ${res.variations.map((v, idx) => `
+              ${[...(res.shortVariations || []).map((v, i) => ({ label: `Short-Form V${i + 1}`, text: v })), ...(res.longVariations || []).map((v, i) => ({ label: `Long-Form V${i + 1}`, text: v }))].map((item, idx) => `
                 <div class="card" style="padding:10px; background:var(--surface-2);">
-                  <div style="font-size:12.5px;">${UI.esc(v)}</div>
+                  <div class="muted small" style="font-weight:600; margin-bottom:4px;">${UI.esc(item.label)}</div>
+                  <div style="font-size:12.5px; white-space:pre-wrap;">${UI.esc(item.text)}</div>
                   <div style="display:flex; gap:6px; flex-wrap:wrap; margin-top:8px;">
                     <button type="button" class="btn btn-primary btn-xs" data-send-var="${idx}">Use in Content Studio →</button>
                     <button type="button" class="btn btn-secondary btn-xs" data-copy-var="${idx}">Copy</button>
@@ -1603,43 +1804,59 @@
 
           <div class="mt-12">
             <strong>Recommended CTAs &amp; Pillars</strong>
-            <div class="muted small mt-8">CTAs: ${res.ctas.join(" · ")}</div>
-            <div class="muted small mt-8">Pillars: ${res.pillars.join(" · ")}</div>
+            <div class="muted small mt-8">CTAs: ${res.ctas.map((c) => UI.esc(c)).join(" · ")}</div>
+            <div class="muted small mt-8">Pillars: ${res.pillars.map((p) => UI.esc(p)).join(" · ")}</div>
           </div>
         </div>
       `;
 
+      const allVarTexts = [...(res.shortVariations || []), ...(res.longVariations || [])];
       document.querySelectorAll("[data-copy-var]").forEach((b) => b.addEventListener("click", async () => {
-        const txt = res.variations[Number(b.dataset.copyVar)] || "";
+        const txt = allVarTexts[Number(b.dataset.copyVar)] || "";
         try { await navigator.clipboard.writeText(txt); UI.toast("Copied caption variation"); }
         catch { UI.toast("Clipboard unavailable"); }
       }));
 
       document.querySelectorAll("[data-send-var]").forEach((b) => b.addEventListener("click", () => {
+        const picked = allVarTexts[Number(b.dataset.sendVar)] || "";
         pendingAssistantDraft = {
           title: $("asTopic").value.trim() || "Assistant Draft",
           platform: $("asPlat").value,
-          captions: res.variations
+          captions: picked ? [picked, ...allVarTexts.filter((x) => x !== picked).slice(0, 2)] : res.variations
         };
         editingPostId = null;
         location.hash = "#/composer";
-        UI.toast("Loaded 3 caption variations into Content Studio");
+        UI.toast("Loaded caption variations into Content Studio");
       }));
     };
 
     $("appContent").innerHTML = `
       <div class="grid-2">
-        <div class="card">
-          <div class="card-head"><h2 class="card-title">Brief &amp; Assistant Controls</h2><span class="badge badge-violet">No API Keys Needed</span></div>
-          <p class="muted small">Provider abstraction ready for future LLM endpoints. Currently running local rule-based templates (zero fake AI claims).</p>
-          <form id="asstForm" class="form-grid mt-12">
-            <div class="field full"><label>Topic / Offer *</label><input type="text" id="asTopic" value="${UI.esc(topicDefault)}" required /></div>
-            <div class="field"><label>Platform</label><select id="asPlat">${Object.keys(Assistant.PLATFORM_GUIDANCE).map((p) => `<option value="${UI.esc(p)}">${UI.esc(p)}</option>`).join("")}</select></div>
-            <div class="field"><label>Tone</label><select id="asTone">${Assistant.TONE_SUGGESTIONS.map((t) => `<option value="${UI.esc(t)}">${UI.esc(t)}</option>`).join("")}</select></div>
-            <div class="field"><label>Content Pillar</label><select id="asPillar">${Assistant.PILLAR_SUGGESTIONS.map((p) => `<option value="${UI.esc(p)}">${UI.esc(p)}</option>`).join("")}</select></div>
-            <div class="field"><label>Target Audience</label><input type="text" id="asAud" value="${UI.esc(brand?.audience || "D2C shoppers")}" /></div>
-            <div class="field full"><button type="submit" class="btn btn-primary btn-sm">Generate Variations</button></div>
-          </form>
+        <div style="display:flex; flex-direction:column; gap:16px;">
+          <div class="card">
+            <div class="card-head"><h2 class="card-title">Brief &amp; Assistant Controls</h2><span class="badge badge-violet">${UI.esc(brand?.name || "Workspace")}</span></div>
+            <p class="muted small">Provider abstraction ready for future LLM endpoints. Currently running local rule-based templates using your active brand voice (zero fake AI claims).</p>
+            <form id="asstForm" class="form-grid mt-12">
+              <div class="field full"><label>Topic / Offer *</label><input type="text" id="asTopic" value="${UI.esc(topicDefault)}" required /></div>
+              <div class="field"><label>Platform</label><select id="asPlat">${Object.keys(Assistant.PLATFORM_GUIDANCE).map((p) => `<option value="${UI.esc(p)}">${UI.esc(p)}</option>`).join("")}</select></div>
+              <div class="field"><label>Objective</label><select id="asObj">${(Assistant.OBJECTIVES || ["Engagement"]).map((o) => `<option value="${UI.esc(o)}">${UI.esc(o)}</option>`).join("")}</select></div>
+              <div class="field"><label>Tone</label><select id="asTone">${Assistant.TONE_SUGGESTIONS.map((t) => `<option value="${UI.esc(t)}">${UI.esc(t)}</option>`).join("")}</select></div>
+              <div class="field"><label>Content Pillar</label><select id="asPillar">${Assistant.PILLAR_SUGGESTIONS.map((p) => `<option value="${UI.esc(p)}">${UI.esc(p)}</option>`).join("")}</select></div>
+              <div class="field full"><label>Target Audience</label><input type="text" id="asAud" value="${UI.esc(brand?.audience || "D2C shoppers")}" /></div>
+              <div class="field full"><label>Brand Voice (from Brand Workspace)</label><input type="text" id="asVoice" value="${UI.esc(brand?.voice || "")}" placeholder="e.g. Clinical, transparent, zero hype" /></div>
+              <div class="field full"><button type="submit" class="btn btn-primary btn-sm">Generate Hooks &amp; Variations</button></div>
+            </form>
+          </div>
+
+          <div class="card">
+            <div class="card-head"><h3 class="card-title">Caption Rewriter &amp; Tone Adjuster</h3><span class="badge badge-emerald">Rule-Based</span></div>
+            <div class="field"><label for="rwInput">Paste Existing Draft</label><textarea id="rwInput" rows="3" placeholder="Paste any rough caption to adjust tone, line breaks, and CTA..."></textarea></div>
+            <div style="display:flex; gap:8px; margin-top:8px; flex-wrap:wrap;">
+              <button type="button" id="btnRewriteCap" class="btn btn-secondary btn-sm">Rewrite for Selected Tone &amp; Platform</button>
+              <button type="button" id="btnSendRewrite" class="btn btn-primary btn-xs" style="display:none;">Send Rewrite to Studio →</button>
+            </div>
+            <div id="rwOutput" class="mt-8"></div>
+          </div>
         </div>
         <div id="asstOutput"></div>
       </div>
@@ -1654,9 +1871,36 @@
         platform: $("asPlat").value,
         tone: $("asTone").value,
         pillar: $("asPillar").value,
-        audience: $("asAud").value
+        audience: $("asAud").value,
+        objective: $("asObj").value,
+        brandVoice: $("asVoice").value,
+        brandName: brand?.name || ""
       });
       renderResults(res, $("asPlat").value);
+    });
+
+    let lastRewritten = "";
+    $("btnRewriteCap")?.addEventListener("click", () => {
+      const rw = provider.rewriteCaption({
+        caption: $("rwInput").value,
+        tone: $("asTone").value,
+        platform: $("asPlat").value,
+        objective: $("asObj").value,
+        brandVoice: $("asVoice").value
+      });
+      lastRewritten = rw.rewritten;
+      $("rwOutput").innerHTML = rw.rewritten
+        ? `<div class="card" style="padding:10px; background:var(--surface-2); font-size:12.5px; white-space:pre-wrap;">${UI.esc(rw.rewritten)}</div><div class="muted small mt-8">${rw.notes.map((n) => UI.esc(n)).join(" ")}</div>`
+        : `<div class="muted small">${UI.esc(rw.notes[0])}</div>`;
+      $("btnSendRewrite").style.display = rw.rewritten ? "inline-flex" : "none";
+    });
+
+    $("btnSendRewrite")?.addEventListener("click", () => {
+      if (!lastRewritten) return;
+      pendingAssistantDraft = { title: $("asTopic").value.trim() || "Rewritten Post", platform: $("asPlat").value, captions: [lastRewritten] };
+      editingPostId = null;
+      location.hash = "#/composer";
+      UI.toast("Loaded rewritten caption into Content Studio");
     });
   }
 
