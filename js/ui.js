@@ -1,6 +1,15 @@
 window.SocialPulseUI = (() => {
   "use strict";
 
+  function esc(val) {
+    return String(val ?? "")
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&#39;");
+  }
+
   function toast(msg) {
     const el = document.getElementById("spToast");
     if (!el) return;
@@ -55,5 +64,5 @@ window.SocialPulseUI = (() => {
     });
   }
 
-  return { toast, renderLoading, renderEmptyState, confirmDialog };
+  return { esc, toast, renderLoading, renderEmptyState, confirmDialog };
 })();

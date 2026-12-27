@@ -2,25 +2,57 @@
   "use strict";
 
   const DB = window.SocialPulseDB;
+  const Core = window.SocialPulseCore;
+  const Analytics = window.SocialPulseAnalytics;
+  const Assistant = window.SocialPulseAssistant;
+  const Backup = window.SocialPulseBackup;
+  const Integrations = window.SocialPulseIntegrations;
   const UI = window.SocialPulseUI;
   const Demo = window.SocialPulseDemo;
 
   const ROUTES = {
-    dashboard: { title: "Dashboard", sub: "Workspace overview & recent activity (Phase 1)" },
-    composer: { title: "Post Composer", sub: "Phase 2 Module — Multi-platform drafting & previews" },
-    calendar: { title: "Content Calendar", sub: "Phase 2 Module — Visual scheduling & cadence" },
-    media: { title: "Media Library", sub: "Phase 2 Module — IndexedDB asset vault" },
-    campaigns: { title: "Campaigns", sub: "Phase 3 Module — Organic & boosted campaign grouping" },
-    analytics: { title: "Analytics", sub: "Phase 3 Module — Reach, saves & engagement intelligence" },
-    hashtags: { title: "Hashtag Studio", sub: "Phase 3 Module — Niche & community tag sets" },
-    competitors: { title: "Competitor Radar", sub: "Phase 4 Module — Handle tracking & format benchmarks" },
-    approvals: { title: "Approvals", sub: "Phase 4 Module — Client sign-off & review queue" },
-    settings: { title: "Settings & Storage", sub: "Theme, brand selector, IndexedDB schema & demo reset" }
+    dashboard: { title: "Dashboard", sub: "Workspace overview & recent activity" },
+    brands: { title: "Brand Workspaces", sub: "Create, edit & isolate multi-brand identities" },
+    composer: { title: "Content Studio", sub: "Multi-version captions, media & status planning" },
+    assistant: { title: "Content Assistant", sub: "Provider-independent rule-based ideation & templates" },
+    calendar: { title: "Content Calendar", sub: "Month, Week & Day views with drag-and-drop rescheduling" },
+    media: { title: "Media Library", sub: "IndexedDB asset vault with tags, folders & previews" },
+    campaigns: { title: "Campaign Manager", sub: "Objectives, budgets, themes & planned vs. actual performance" },
+    analytics: { title: "Analytics & Reporting", sub: "Verified KPI definitions, manual entry, CSV import & branded PDF/CSV reports" },
+    hashtags: { title: "Hashtag Studio", sub: "Reusable niche & platform hashtag collections (no invented popularity)" },
+    competitors: { title: "Competitor Tracker", sub: "Manual observation log & historical SVG comparison" },
+    approvals: { title: "Approvals & Activity History", sub: "Local single-user review queue, comments & audit trail" },
+    integrations: { title: "Platform Integration Readiness", sub: "API adapter architecture & backend OAuth requirements" },
+    settings: { title: "Settings, Backup & Storage", sub: "Theme, JSON backup/restore, storage quota & demo reset" }
   };
 
   let db = null;
   let activeBrandId = localStorage.getItem("socialpulse_active_brand") || "";
   let searchQuery = "";
+
+  // Editor & Calendar local state
+  let editingBrandId = null;
+  let editingPostId = null;
+  let editingCampaignId = null;
+  let pendingInsertHashtags = "";
+  let pendingAssistantDraft = null;
+  let backupPreviewState = null;
+  let editorCaptions = [""];
+  let activeCaptionIdx = 0;
+  let editorMediaIds = [];
+  let previewSlideIdx = 0;
+  let pendingScheduleDate = "";
+  let calMode = "month"; // month | week | day
+  let calAnchor = "2026-12-28";
+  let calFilterPlatform = "all";
+  let calFilterStatus = "all";
+  let calFilterBrand = "active";
+  let mediaFolderFilter = "All";
+  let anFilterPlatform = "all";
+  let anFilterCampaign = "all";
+  let anDateFrom = "";
+  let anDateTo = "";
+  let csvPreviewState = null;
 
   const $ = (id) => document.getElementById(id);
 
@@ -30,13 +62,19 @@
   }
 
   function applyTheme(theme) {
-    if (theme === "light") {
-      document.documentElement.setAttribute("data-theme", "light");
-    } else {
-      document.documentElement.removeAttribute("data-theme");
-    }
+    if (theme === "light") document.documentElement.setAttribute("data-theme", "light");
+    else document.documentElement.removeAttribute("data-theme");
     const btn = $("btnThemeToggle");
     if (btn) btn.textContent = theme === "light" ? "Theme: Light" : "Theme: Dark";
+  }
+
+  function readFileAsDataUrl(file) {
+    return new Promise((resolve, reject) => {
+      const r = new FileReader();
+      r.onload = () => resolve(String(r.result || ""));
+      r.onerror = () => reject(new Error("File read failed"));
+      r.readAsDataURL(file);
+    });
   }
 
   async function renderBrandSelector() {
@@ -51,143 +89,1691 @@
       activeBrandId = brands[0].id;
       localStorage.setItem("socialpulse_active_brand", activeBrandId);
     }
-    sel.innerHTML = brands.map((b) => `<option value="${b.id}">${b.name}</option>`).join("");
+    sel.innerHTML = brands.map((b) => `<option value="${UI.esc(b.id)}">${UI.esc(b.name)}</option>`).join("");
     sel.value = activeBrandId;
     return brands;
   }
 
+  // --- DASHBOARD ---
   async function renderDashboard() {
-    const content = $("appContent");
     const brands = await db.repos.brands.list();
     const brand = brands.find((b) => b.id === activeBrandId);
-
     if (!brand) {
-      content.innerHTML = UI.renderEmptyState({
+      $("appContent").innerHTML = UI.renderEmptyState({
         badge: "No Brand Selected",
         title: "No brands in local IndexedDB",
-        description: "Load the fictional Demo Mode brands (Kora Botanics & Veloce Coffee) to explore the workspace.",
-        actionHtml: `<button type="button" id="btnEmptySeed" class="btn btn-primary btn-sm">Load Demo Data</button>`
+        description: "Create a brand in Brand Workspaces or load Demo Data.",
+        actionHtml: `<a href="#/brands" class="btn btn-primary btn-sm">Create Brand</a>`
       });
-      $("btnEmptySeed")?.addEventListener("click", handleResetDemo);
       return;
     }
 
     const q = searchQuery.toLowerCase();
-    const posts = (await db.repos.posts.list((p) => p.brandId === brand.id))
-      .filter((p) => !q || p.title.toLowerCase().includes(q) || p.platform.toLowerCase().includes(q));
-    const campaigns = await db.repos.campaigns.list((c) => c.brandId === brand.id);
-    const analytics = await db.repos.analytics.list((a) => a.brandId === brand.id);
-    const logs = (await db.repos.activityLogs.list((l) => l.brandId === brand.id)).slice(0, 6);
-    const latestStat = analytics[0] || { reach: 0, engagementRate: 0, followers: 0 };
+    const posts = Core.filterByBrand(await db.repos.posts.list(), brand.id)
+      .filter((p) => !q || p.title.toLowerCase().includes(q) || (p.platform || "").toLowerCase().includes(q));
+    const media = Core.filterByBrand(await db.repos.media.list(), brand.id);
+    const campaigns = Core.filterByBrand(await db.repos.campaigns.list(), brand.id);
+    const analytics = Core.filterByBrand(await db.repos.analytics.list(), brand.id);
+    const logs = Core.filterByBrand(await db.repos.activityLogs.list(), brand.id).slice(-6).reverse();
+    const latestStat = analytics[analytics.length - 1] || { reach: 0, followers: 0 };
+    const latestEr = latestStat.reach > 0
+      ? Analytics.calcErByReach(Analytics.calcEngagement(latestStat), latestStat.reach).toFixed(2)
+      : (latestStat.engagementRate || 0);
 
-    content.innerHTML = `
+    $("appContent").innerHTML = `
       <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:14px;">
         <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
-          <span class="badge badge-amber">DEMO DATA</span>
-          <span class="muted">${brand.handle} · ${brand.industry}</span>
+          ${brand.isDemo ? `<span class="badge badge-amber">DEMO DATA</span>` : `<span class="badge badge-emerald">LOCAL BRAND</span>`}
+          <span class="muted">${brand.handle || ""} · ${brand.industry || ""}</span>
         </div>
-        <span class="badge badge-violet">IndexedDB v${db.meta.version} (${db.meta.engine})</span>
+        <div style="display:flex; gap:8px;">
+          <a href="#/composer" class="btn btn-primary btn-xs">+ New Post</a>
+          <a href="#/calendar" class="btn btn-secondary btn-xs">Open Calendar</a>
+        </div>
       </div>
 
       <div class="grid-4">
-        <div class="kpi-card">
-          <span class="kpi-label">30d Reach (Demo)</span>
-          <span class="kpi-val">${latestStat.reach.toLocaleString("en-IN")}</span>
-          <span class="kpi-sub">Latest snapshot</span>
-        </div>
-        <div class="kpi-card">
-          <span class="kpi-label">Engagement Rate</span>
-          <span class="kpi-val" style="color:var(--emerald);">${latestStat.engagementRate}%</span>
-          <span class="kpi-sub">Across active channels</span>
-        </div>
-        <div class="kpi-card">
-          <span class="kpi-label">Scheduled / Draft Posts</span>
-          <span class="kpi-val" style="color:var(--amber);">${posts.length}</span>
-          <span class="kpi-sub">${campaigns.length} campaign(s)</span>
-        </div>
-        <div class="kpi-card">
-          <span class="kpi-label">Followers (Demo)</span>
-          <span class="kpi-val" style="color:var(--violet);">${latestStat.followers.toLocaleString("en-IN")}</span>
-          <span class="kpi-sub">${brand.platforms.join(", ")}</span>
-        </div>
+        <div class="kpi-card"><span class="kpi-label">30d Reach ${brand.isDemo ? "(Demo)" : ""}</span><span class="kpi-val">${latestStat.reach.toLocaleString("en-IN")}</span><span class="kpi-sub">Snapshot</span></div>
+        <div class="kpi-card"><span class="kpi-label">Engagement Rate (Reach)</span><span class="kpi-val" style="color:var(--emerald);">${latestEr}%</span><span class="kpi-sub">${campaigns.length} campaigns</span></div>
+        <div class="kpi-card"><span class="kpi-label">Content Pipeline</span><span class="kpi-val" style="color:var(--amber);">${posts.length}</span><span class="kpi-sub">Internal planning queue</span></div>
+        <div class="kpi-card"><span class="kpi-label">Media Assets</span><span class="kpi-val" style="color:var(--violet);">${media.length}</span><span class="kpi-sub">Stored in IndexedDB</span></div>
       </div>
 
       <div class="grid-2 mt-16">
         <div class="card">
           <div class="card-head">
-            <h2 class="card-title">Brand Content Queue (Demo)</h2>
-            <a href="#/composer" class="btn btn-secondary btn-xs">Composer →</a>
+            <h2 class="card-title">Brand Content Queue</h2>
+            <a href="#/composer" class="btn btn-secondary btn-xs">Open Studio →</a>
           </div>
           ${posts.length === 0
-            ? UI.renderEmptyState({ badge: "No Matches", title: "No posts match your search", description: "Clear the search filter or switch brands." })
-            : `<div class="table-wrap"><table><thead><tr><th>Title</th><th>Platform</th><th>Status</th><th>Schedule</th></tr></thead><tbody>
+            ? UI.renderEmptyState({ badge: "Empty", title: "No posts found", description: "Create a post in Content Studio." })
+            : `<div class="table-wrap"><table><thead><tr><th>Title</th><th>Platform</th><th>Status</th><th>Planned</th></tr></thead><tbody>
                 ${posts.map((p) => `
                   <tr>
-                    <td><strong>${p.title}</strong></td>
-                    <td>${p.platform}</td>
-                    <td><span class="badge ${p.status === "Scheduled" ? "badge-emerald" : p.status === "Needs Approval" ? "badge-amber" : "badge-violet"}">${p.status}</span></td>
-                    <td style="font-family:var(--font-mono); font-size:12px;">${p.scheduledFor || "—"}</td>
+                    <td><strong>${UI.esc(p.title)}</strong></td>
+                    <td>${UI.esc(p.platform || "—")}</td>
+                    <td><span class="badge ${Core.statusBadgeClass(p.status)}">${p.status}</span></td>
+                    <td style="font-family:var(--font-mono); font-size:12px;">${p.scheduledFor || p.scheduledDate || "—"}</td>
                   </tr>
                 `).join("")}
               </tbody></table></div>`
           }
         </div>
-
         <div class="card">
-          <div class="card-head">
-            <h2 class="card-title">Recent Activity Log</h2>
-            <span class="badge badge-emerald">Local Audit Trail</span>
-          </div>
-          <div class="table-wrap">
-            <table>
-              <thead><tr><th>Action</th><th>Actor</th></tr></thead>
-              <tbody>
-                ${logs.map((l) => `<tr><td>${l.action}</td><td class="muted">${l.actor}</td></tr>`).join("")}
-              </tbody>
-            </table>
-          </div>
+          <div class="card-head"><h2 class="card-title">Activity Log</h2><span class="badge badge-emerald">Local Audit</span></div>
+          <div class="table-wrap"><table><thead><tr><th>Action</th><th>Actor</th></tr></thead><tbody>
+            ${logs.map((l) => `<tr><td>${UI.esc(l.action)}</td><td class="muted">${UI.esc(l.actor || "User")}</td></tr>`).join("")}
+          </tbody></table></div>
         </div>
       </div>
     `;
   }
 
-  async function renderSettings() {
-    const counts = {};
-    for (const s of db.stores) {
-      counts[s] = (await db.repos[s].list()).length;
-    }
-    const theme = DB.getThemePreference();
+  // --- 1. BRAND WORKSPACES ---
+  async function renderBrands() {
+    const brands = await db.repos.brands.list();
+    const editing = editingBrandId ? brands.find((b) => b.id === editingBrandId) : null;
+    const platOpts = ["Instagram Reels", "Instagram Carousel", "LinkedIn", "YouTube Shorts", "X / Twitter"];
+    const selPlats = editing?.platforms || ["Instagram Reels"];
 
     $("appContent").innerHTML = `
       <div class="grid-2">
         <div class="card">
           <div class="card-head">
-            <h2 class="card-title">Appearance &amp; Demo Workspace</h2>
-            <span class="badge badge-amber">Local Preferences</span>
+            <h2 class="card-title">${editing ? "Edit Brand Workspace" : "Create Brand Workspace"}</h2>
+            ${editing ? `<button type="button" id="btnCancelBrandEdit" class="btn btn-secondary btn-xs">New Brand</button>` : ""}
           </div>
-          <p class="muted">Preferences are stored in <code>localStorage</code>. All brand records, posts, and logs live in <code>IndexedDB</code>.</p>
-          <div style="display:flex; gap:10px; flex-wrap:wrap; margin-top:14px;">
-            <button type="button" id="btnSettingsTheme" class="btn btn-secondary btn-sm">Switch to ${theme === "dark" ? "Light" : "Dark"} Mode</button>
-            <button type="button" id="btnResetDemo" class="btn btn-danger btn-sm">Reset Demo Data</button>
+          <form id="brandForm" class="form-grid">
+            <div class="field"><label for="brName">Brand Name *</label><input type="text" id="brName" required value="${editing?.name || ""}" placeholder="e.g. PureForm Labs" /></div>
+            <div class="field"><label for="brHandle">Social Handle</label><input type="text" id="brHandle" value="${editing?.handle || ""}" placeholder="@pureform.in" /></div>
+            <div class="field"><label for="brWebsite">Website URL</label><input type="url" id="brWebsite" value="${editing?.website || ""}" placeholder="https://example.in" /></div>
+            <div class="field"><label for="brIndustry">Industry / Niche</label><input type="text" id="brIndustry" value="${editing?.industry || ""}" placeholder="D2C Skincare" /></div>
+            <div class="field full"><label for="brAudience">Target Audience</label><input type="text" id="brAudience" value="${editing?.audience || ""}" placeholder="Urban Indian shoppers 20-35..." /></div>
+            <div class="field full"><label for="brVoice">Brand Voice &amp; Tone</label><input type="text" id="brVoice" value="${editing?.voice || ""}" placeholder="Direct, clinical, proof-led..." /></div>
+            <div class="field full"><label for="brPillars">Content Pillars (comma-separated)</label><input type="text" id="brPillars" value="${(editing?.pillars || []).join(", ")}" placeholder="Education, Routines, Social Proof" /></div>
+            <div class="field full">
+              <label>Preferred Platforms</label>
+              <div class="check-row">
+                ${platOpts.map((pl) => `<label class="check-pill"><input type="checkbox" name="brPlats" value="${pl}" ${selPlats.includes(pl) ? "checked" : ""} /> ${pl}</label>`).join("")}
+              </div>
+            </div>
+            <div class="field"><label for="brColor1">Primary Brand Color</label><input type="color" id="brColor1" value="${editing?.primaryColor || "#f4bc68"}" /></div>
+            <div class="field"><label for="brColor2">Secondary Brand Color</label><input type="color" id="brColor2" value="${editing?.secondaryColor || "#9275e8"}" /></div>
+            <div class="field full"><label for="brLogo">Upload Brand Logo (PNG/JPG/SVG, stored in IndexedDB)</label><input type="file" id="brLogo" accept="image/*" /></div>
+            <div class="field full"><label for="brGuidelines">Brand Guidelines</label><textarea id="brGuidelines" rows="3">${editing?.guidelines || ""}</textarea></div>
+            <div class="field full"><button type="submit" class="btn btn-primary">${editing ? "Save Brand Changes" : "Create Brand"}</button></div>
+          </form>
+        </div>
+
+        <div class="card">
+          <div class="card-head"><h2 class="card-title">Isolated Brand Workspaces (${brands.length})</h2></div>
+          <div style="display:flex; flex-direction:column; gap:10px;">
+            ${brands.map((b) => `
+              <div class="card" style="padding:14px; background:var(--surface-2); border-left:4px solid ${b.primaryColor || "#f4bc68"};">
+                <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:10px; flex-wrap:wrap;">
+                  <div style="display:flex; gap:10px; align-items:center;">
+                    <div class="brand-avatar">${b.logoDataUrl ? `<img src="${b.logoDataUrl}" alt="${b.name}" />` : b.name.slice(0, 2).toUpperCase()}</div>
+                    <div>
+                      <strong>${b.name}</strong> ${b.isDemo ? `<span class="badge badge-amber">DEMO</span>` : ""}
+                      <div class="muted small">${b.handle || "No handle"} · ${b.industry || "General"}</div>
+                    </div>
+                  </div>
+                  <div style="display:flex; gap:6px;">
+                    <button type="button" class="btn btn-secondary btn-xs" data-select-brand="${b.id}">${b.id === activeBrandId ? "Active" : "Switch"}</button>
+                    <button type="button" class="btn btn-secondary btn-xs" data-edit-brand="${b.id}">Edit</button>
+                    <button type="button" class="btn btn-danger btn-xs" data-del-brand="${b.id}">Delete</button>
+                  </div>
+                </div>
+                <div class="muted small mt-8"><strong>Voice:</strong> ${UI.esc(b.voice || "—")} · <strong>Pillars:</strong> ${UI.esc((b.pillars || []).join(", ") || "—")}</div>
+                <div class="muted small mt-8"><strong>Audience:</strong> ${UI.esc(b.audience || "—")} · <strong>Guidelines:</strong> ${UI.esc(b.guidelines || "—")}</div>
+              </div>
+            `).join("")}
+          </div>
+        </div>
+      </div>
+    `;
+
+    $("btnCancelBrandEdit")?.addEventListener("click", () => { editingBrandId = null; renderBrands(); });
+
+    $("brandForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const file = $("brLogo").files?.[0];
+      let logoDataUrl = editing?.logoDataUrl || "";
+      if (file) {
+        const chk = Core.validateMediaFile(file);
+        if (!chk.valid || chk.kind !== "image") { UI.toast(chk.error || "Logo must be an image <= 5 MB"); return; }
+        logoDataUrl = await readFileAsDataUrl(file);
+      }
+      const platforms = Array.from(document.querySelectorAll('input[name="brPlats"]:checked')).map((el) => el.value);
+      const payload = {
+        name: $("brName").value.trim(),
+        handle: $("brHandle").value.trim(),
+        website: $("brWebsite").value.trim(),
+        industry: $("brIndustry").value.trim(),
+        audience: $("brAudience").value.trim(),
+        voice: $("brVoice").value.trim(),
+        pillars: $("brPillars").value.split(",").map((s) => s.trim()).filter(Boolean),
+        platforms,
+        primaryColor: $("brColor1").value,
+        secondaryColor: $("brColor2").value,
+        guidelines: $("brGuidelines").value.trim(),
+        logoDataUrl,
+        isDemo: editing ? Boolean(editing.isDemo) : false
+      };
+      if (editing) {
+        await db.repos.brands.update(editing.id, payload);
+        UI.toast("Brand updated");
+        editingBrandId = null;
+      } else {
+        const created = await db.repos.brands.create(payload);
+        activeBrandId = created.id;
+        localStorage.setItem("socialpulse_active_brand", activeBrandId);
+        UI.toast("Brand created");
+      }
+      await renderBrandSelector();
+      renderBrands();
+    });
+
+    document.querySelectorAll("[data-select-brand]").forEach((b) => b.addEventListener("click", async () => {
+      activeBrandId = b.dataset.selectBrand;
+      localStorage.setItem("socialpulse_active_brand", activeBrandId);
+      await renderBrandSelector();
+      renderBrands();
+      UI.toast("Switched active brand");
+    }));
+
+    document.querySelectorAll("[data-edit-brand]").forEach((b) => b.addEventListener("click", () => {
+      editingBrandId = b.dataset.editBrand;
+      renderBrands();
+    }));
+
+    document.querySelectorAll("[data-del-brand]").forEach((b) => b.addEventListener("click", async () => {
+      const ok = await UI.confirmDialog({
+        title: "Delete Brand Workspace?",
+        message: "This permanently deletes this brand and all its isolated posts, media, and logs from IndexedDB.",
+        confirmLabel: "Delete Brand",
+        danger: true
+      });
+      if (!ok) return;
+      await Core.deleteBrandCascade(db, b.dataset.delBrand);
+      if (editingBrandId === b.dataset.delBrand) editingBrandId = null;
+      await renderBrandSelector();
+      renderBrands();
+      UI.toast("Brand deleted");
+    }));
+  }
+
+  // --- 2. CONTENT STUDIO ---
+  async function renderComposer() {
+    const brands = await db.repos.brands.list();
+    if (!brands.length) {
+      $("appContent").innerHTML = UI.renderEmptyState({ badge: "No Brand", title: "Create a brand first", description: "Brand isolation requires an active brand workspace.", actionHtml: `<a href="#/brands" class="btn btn-primary btn-sm">Go to Brands</a>` });
+      return;
+    }
+
+    const brand = brands.find((b) => b.id === activeBrandId) || brands[0];
+    const posts = Core.filterByBrand(await db.repos.posts.list(), brand.id);
+    const mediaList = Core.filterByBrand(await db.repos.media.list(), brand.id);
+    const campaigns = Core.filterByBrand(await db.repos.campaigns.list(), brand.id);
+
+    const activePost = editingPostId ? posts.find((p) => p.id === editingPostId) : null;
+    if (pendingAssistantDraft) {
+      editorCaptions = [...pendingAssistantDraft.captions];
+      activeCaptionIdx = 0;
+    } else if (activePost && editorCaptions.length === 1 && editorCaptions[0] === "" && !pendingScheduleDate) {
+      editorCaptions = activePost.captions?.length ? [...activePost.captions] : [activePost.caption || ""];
+      editorMediaIds = activePost.mediaIds ? [...activePost.mediaIds] : [];
+      activeCaptionIdx = 0;
+    }
+    const defTitle = pendingAssistantDraft?.title || activePost?.title || "";
+    const defPlatform = pendingAssistantDraft?.platform || activePost?.platform || "Instagram Reels";
+    pendingAssistantDraft = null;
+
+    const defHashtags = pendingInsertHashtags
+      ? Core.insertHashtagsIntoExisting(activePost?.hashtags || "", pendingInsertHashtags)
+      : (activePost?.hashtags || "");
+    pendingInsertHashtags = "";
+
+    const defDate = pendingScheduleDate || activePost?.scheduledDate || Core.toDateKey(activePost?.scheduledFor) || "2026-12-28";
+    const defTime = (activePost?.scheduledFor && activePost.scheduledFor.split(" ")[1]) || "18:00";
+    const curPlatform = defPlatform;
+    const curCaption = editorCaptions[activeCaptionIdx] || "";
+    const charInfo = Core.getCharGuidance(curPlatform, curCaption);
+
+    const attachedMedia = editorMediaIds.map((id) => mediaList.find((m) => m.id === id)).filter(Boolean);
+    if (previewSlideIdx >= attachedMedia.length) previewSlideIdx = 0;
+    const previewItem = attachedMedia[previewSlideIdx] || null;
+
+    $("appContent").innerHTML = `
+      <div class="grid-2">
+        <div class="card">
+          <div class="card-head">
+            <h2 class="card-title">${activePost ? "Edit Post" : "New Post"} — ${brand.name}</h2>
+            <div style="display:flex; gap:6px;">
+              ${activePost ? `<button type="button" id="btnNewPost" class="btn btn-secondary btn-xs">+ New</button>` : ""}
+              ${activePost ? `<button type="button" id="btnDupPost" class="btn btn-secondary btn-xs">Duplicate</button>` : ""}
+              ${activePost ? `<button type="button" id="btnDelPost" class="btn btn-danger btn-xs">Delete</button>` : ""}
+            </div>
+          </div>
+
+          <div class="brand-guide-strip" style="border-left:3px solid ${brand.primaryColor || "#f4bc68"};">
+            <div style="display:flex; justify-content:space-between; gap:8px; flex-wrap:wrap;">
+              <strong>Brand Brief (${UI.esc(brand.name)})</strong>
+              <span class="muted small">${UI.esc(brand.handle || "")}</span>
+            </div>
+            <div class="muted small mt-8"><strong>Voice:</strong> ${UI.esc(brand.voice || "Not set")} · <strong>Pillars:</strong> ${UI.esc((brand.pillars || []).join(" · ") || "None")}</div>
+            ${brand.guidelines ? `<div class="muted small"><strong>Guideline:</strong> ${UI.esc(brand.guidelines)}</div>` : ""}
+          </div>
+
+          <form id="postForm" class="form-grid">
+            <div class="field full"><label for="poTitle">Post Title *</label><input type="text" id="poTitle" required value="${defTitle}" placeholder="e.g. 10% Niacinamide Hook Test" /></div>
+            <div class="field">
+              <label for="poPlatform">Platform</label>
+              <select id="poPlatform">
+                ${Object.keys(Core.PLATFORM_LIMITS).map((pl) => `<option value="${pl}" ${pl === curPlatform ? "selected" : ""}>${pl}</option>`).join("")}
+              </select>
+            </div>
+            <div class="field">
+              <label for="poFormat">Format</label>
+              <select id="poFormat">
+                ${["Reel", "Carousel", "Static Post", "Story", "Text / Thread"].map((f) => `<option value="${f}" ${f === (activePost?.format || "Reel") ? "selected" : ""}>${f}</option>`).join("")}
+              </select>
+            </div>
+
+            <div class="field full">
+              <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:4px;">
+                <label>Caption Versions</label>
+                <div style="display:flex; gap:5px; flex-wrap:wrap;">
+                  ${editorCaptions.map((_, idx) => `<button type="button" class="btn btn-xs btn-secondary ${idx === activeCaptionIdx ? "active" : ""}" data-cap-idx="${idx}">V${idx + 1}</button>`).join("")}
+                  <button type="button" id="btnAddCapVer" class="btn btn-xs btn-secondary">+ Version</button>
+                </div>
+              </div>
+              <textarea id="poCaption" rows="4" placeholder="Write caption version ${activeCaptionIdx + 1}...">${curCaption}</textarea>
+              <div class="char-meter">
+                <span class="muted">Platform Guidance (${curPlatform})</span>
+                <span id="poCharCount" class="char-${charInfo.state}">${charInfo.len} / ${charInfo.limit} chars</span>
+              </div>
+            </div>
+
+            <div class="field"><label for="poHashtags">Hashtags</label><input type="text" id="poHashtags" value="${defHashtags}" placeholder="#SkincareIndia #D2C" /></div>
+            <div class="field"><label for="poCta">CTA</label><input type="text" id="poCta" value="${activePost?.cta || ""}" placeholder="Comment ROUTINE..." /></div>
+
+            <div class="field">
+              <label for="poDate">Planned Publishing Date</label>
+              <input type="date" id="poDate" value="${defDate}" />
+            </div>
+            <div class="field">
+              <label for="poTime">Planned Time</label>
+              <input type="time" id="poTime" value="${defTime}" />
+            </div>
+
+            <div class="field">
+              <label for="poStatus">Content Status (Internal Planning)</label>
+              <select id="poStatus">
+                ${Core.STATUSES.map((st) => `<option value="${st}" ${st === (activePost?.status || "Draft") ? "selected" : ""}>${st}</option>`).join("")}
+              </select>
+            </div>
+            <div class="field">
+              <label for="poCampaign">Campaign</label>
+              <select id="poCampaign">
+                <option value="">None</option>
+                ${campaigns.map((c) => `<option value="${c.id}" ${c.id === activePost?.campaignId ? "selected" : ""}>${c.name}</option>`).join("")}
+              </select>
+            </div>
+
+            <div class="field full">
+              <label>Attach Media from ${brand.name} Library</label>
+              <div class="check-row">
+                ${mediaList.length === 0
+                  ? `<span class="muted small">No media uploaded for this brand yet (<a href="#/media" style="color:var(--amber);">upload in Media Library</a>).</span>`
+                  : mediaList.map((m) => `<label class="check-pill"><input type="checkbox" class="po-media-chk" value="${m.id}" ${editorMediaIds.includes(m.id) ? "checked" : ""} /> ${m.name}</label>`).join("")
+                }
+              </div>
+            </div>
+
+            <div class="field full"><label for="poNotes">Internal Notes</label><input type="text" id="poNotes" value="${activePost?.notes || ""}" placeholder="Reviewer notes or hook hypothesis..." /></div>
+
+            <div class="field full" style="display:flex; flex-direction:row; gap:10px; flex-wrap:wrap;">
+              <button type="submit" class="btn btn-primary">Save Post</button>
+              <button type="button" id="btnSaveDraft" class="btn btn-secondary">Save as Draft</button>
+              <span class="muted small" style="align-self:center;">Note: "Scheduled" is an internal planning status only (no external auto-publishing).</span>
+            </div>
+          </form>
+        </div>
+
+        <div style="display:flex; flex-direction:column; gap:16px;">
+          <div class="card">
+            <div class="card-head">
+              <h2 class="card-title">Live Post &amp; Carousel Preview</h2>
+              <span class="badge badge-violet">V${activeCaptionIdx + 1} · ${curPlatform}</span>
+            </div>
+            <div class="feed-preview">
+              <div class="fp-head">
+                <strong>${brand.handle || brand.name}</strong>
+                <span class="badge ${Core.statusBadgeClass($("poStatus")?.value || activePost?.status || "Draft")}" id="fpStatusBadge">${activePost?.status || "Draft"}</span>
+              </div>
+              <div class="fp-media" id="fpMediaBox">
+                ${previewItem
+                  ? (previewItem.kind === "video"
+                      ? `<video src="${previewItem.dataUrl}" controls></video>`
+                      : `<img src="${previewItem.dataUrl}" alt="${previewItem.name}" />`)
+                  : `<span class="muted small">Attach media to preview image / carousel</span>`
+                }
+                ${attachedMedia.length > 1
+                  ? `<div class="fp-carousel-nav">
+                      <button type="button" id="btnSlidePrev" class="btn btn-xs btn-secondary">‹</button>
+                      <span>${previewSlideIdx + 1}/${attachedMedia.length}</span>
+                      <button type="button" id="btnSlideNext" class="btn btn-xs btn-secondary">›</button>
+                    </div>`
+                  : ""
+                }
+              </div>
+              <div class="fp-body">
+                <p id="fpCaptionText" style="margin:0 0 6px; white-space:pre-wrap;">${curCaption || "Caption preview appears here..."}</p>
+                <div id="fpCtaText" style="color:var(--amber); font-weight:600; font-size:12px;">${activePost?.cta || ""}</div>
+                <div id="fpHashText" style="color:var(--violet); font-size:11.5px; margin-top:4px;">${activePost?.hashtags || ""}</div>
+              </div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-head"><h2 class="card-title">${brand.name} Posts (${posts.length})</h2></div>
+            <div class="table-wrap">
+              <table>
+                <thead><tr><th>Title</th><th>Status</th><th>Date</th><th>Actions</th></tr></thead>
+                <tbody>
+                  ${posts.map((p) => `
+                    <tr>
+                      <td><strong>${p.title}</strong><div class="muted small">${p.platform}</div></td>
+                      <td><span class="badge ${Core.statusBadgeClass(p.status)}">${p.status}</span></td>
+                      <td style="font-family:var(--font-mono); font-size:11.5px;">${p.scheduledDate || Core.toDateKey(p.scheduledFor) || "—"}</td>
+                      <td style="display:flex; gap:4px; flex-wrap:wrap;">
+                        <button type="button" class="btn btn-secondary btn-xs" data-edit-post="${p.id}">Edit</button>
+                        <button type="button" class="btn btn-secondary btn-xs" data-dup-post="${p.id}">Dup</button>
+                      </td>
+                    </tr>
+                  `).join("")}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </div>
+    `;
+
+    // Live sync handlers
+    const syncPreview = () => {
+      editorCaptions[activeCaptionIdx] = $("poCaption").value;
+      const g = Core.getCharGuidance($("poPlatform").value, editorCaptions[activeCaptionIdx]);
+      const cnt = $("poCharCount");
+      cnt.textContent = `${g.len} / ${g.limit} chars`;
+      cnt.className = "char-" + g.state;
+      $("fpCaptionText").textContent = editorCaptions[activeCaptionIdx] || "Caption preview appears here...";
+      $("fpCtaText").textContent = $("poCta").value;
+      $("fpHashText").textContent = $("poHashtags").value;
+      $("fpStatusBadge").textContent = $("poStatus").value;
+    };
+
+    ["poCaption", "poPlatform", "poCta", "poHashtags", "poStatus"].forEach((id) => $(id).addEventListener("input", syncPreview));
+
+    document.querySelectorAll("[data-cap-idx]").forEach((b) => b.addEventListener("click", () => {
+      editorCaptions[activeCaptionIdx] = $("poCaption").value;
+      activeCaptionIdx = +b.dataset.capIdx;
+      renderComposer();
+    }));
+
+    $("btnAddCapVer").addEventListener("click", () => {
+      editorCaptions[activeCaptionIdx] = $("poCaption").value;
+      editorCaptions.push("");
+      activeCaptionIdx = editorCaptions.length - 1;
+      renderComposer();
+    });
+
+    document.querySelectorAll(".po-media-chk").forEach((chk) => chk.addEventListener("change", () => {
+      editorMediaIds = Array.from(document.querySelectorAll(".po-media-chk:checked")).map((c) => c.value);
+      previewSlideIdx = 0;
+      renderComposer();
+    }));
+
+    $("btnSlidePrev")?.addEventListener("click", () => {
+      previewSlideIdx = (previewSlideIdx - 1 + attachedMedia.length) % attachedMedia.length;
+      renderComposer();
+    });
+    $("btnSlideNext")?.addEventListener("click", () => {
+      previewSlideIdx = (previewSlideIdx + 1) % attachedMedia.length;
+      renderComposer();
+    });
+
+    const savePost = async (forcedStatus) => {
+      editorCaptions[activeCaptionIdx] = $("poCaption").value;
+      const dateKey = Core.toDateKey($("poDate").value);
+      const timeVal = $("poTime").value || "10:00";
+      const status = forcedStatus || $("poStatus").value;
+      const payload = {
+        brandId: brand.id,
+        title: $("poTitle").value.trim(),
+        platform: $("poPlatform").value,
+        format: $("poFormat").value,
+        captions: [...editorCaptions],
+        hashtags: $("poHashtags").value.trim(),
+        cta: $("poCta").value.trim(),
+        mediaIds: [...editorMediaIds],
+        campaignId: $("poCampaign").value,
+        notes: $("poNotes").value.trim(),
+        status,
+        scheduledDate: dateKey,
+        scheduledFor: dateKey ? `${dateKey} ${timeVal}` : "",
+        isDemo: Boolean(brand.isDemo)
+      };
+      if (!payload.title) { UI.toast("Post title is required"); return; }
+
+      if (activePost) {
+        await db.repos.posts.update(activePost.id, payload);
+        await db.repos.activityLogs.create({ brandId: brand.id, action: `Updated "${payload.title}" (${status})`, actor: "User" });
+        UI.toast("Post saved");
+      } else {
+        const created = await db.repos.posts.create(payload);
+        editingPostId = created.id;
+        await db.repos.activityLogs.create({ brandId: brand.id, action: `Created "${payload.title}" (${status})`, actor: "User" });
+        UI.toast("Post created");
+      }
+      pendingScheduleDate = "";
+      renderComposer();
+    };
+
+    $("postForm").addEventListener("submit", (e) => { e.preventDefault(); savePost(); });
+    $("btnSaveDraft").addEventListener("click", () => savePost("Draft"));
+
+    $("btnNewPost")?.addEventListener("click", () => {
+      editingPostId = null; editorCaptions = [""]; activeCaptionIdx = 0; editorMediaIds = []; pendingScheduleDate = "";
+      renderComposer();
+    });
+
+    $("btnDupPost")?.addEventListener("click", async () => {
+      const dup = await Core.duplicatePost(db, activePost.id);
+      editingPostId = dup.id; editorCaptions = [...(dup.captions || [""])]; activeCaptionIdx = 0;
+      UI.toast("Post duplicated as Draft");
+      renderComposer();
+    });
+
+    $("btnDelPost")?.addEventListener("click", async () => {
+      const ok = await UI.confirmDialog({ title: "Delete Post?", message: `Delete "${activePost.title}"?`, confirmLabel: "Delete", danger: true });
+      if (!ok) return;
+      await db.repos.posts.delete(activePost.id);
+      editingPostId = null; editorCaptions = [""]; editorMediaIds = [];
+      UI.toast("Post deleted");
+      renderComposer();
+    });
+
+    document.querySelectorAll("[data-edit-post]").forEach((b) => b.addEventListener("click", () => {
+      editingPostId = b.dataset.editPost;
+      editorCaptions = [""];
+      activeCaptionIdx = 0;
+      editorMediaIds = [];
+      pendingScheduleDate = "";
+      renderComposer();
+    }));
+
+    document.querySelectorAll("[data-dup-post]").forEach((b) => b.addEventListener("click", async () => {
+      await Core.duplicatePost(db, b.dataset.dupPost);
+      UI.toast("Duplicated post as Draft");
+      renderComposer();
+    }));
+  }
+
+  // --- 3. CONTENT CALENDAR ---
+  async function renderCalendar() {
+    const allPosts = await db.repos.posts.list();
+    const brands = await db.repos.brands.list();
+    const q = searchQuery.toLowerCase();
+
+    const filtered = allPosts.filter((p) => {
+      if (calFilterBrand === "active" && activeBrandId && p.brandId !== activeBrandId) return false;
+      if (calFilterPlatform !== "all" && p.platform !== calFilterPlatform) return false;
+      if (calFilterStatus !== "all" && p.status !== calFilterStatus) return false;
+      if (q && !p.title.toLowerCase().includes(q)) return false;
+      return true;
+    });
+
+    const [y, m, d] = calAnchor.split("-").map(Number);
+    const monthLabel = new Date(y, m - 1, 1).toLocaleDateString("en-US", { month: "long", year: "numeric" });
+
+    let bodyHtml = "";
+    if (calMode === "month") {
+      const cells = Core.getMonthGrid(y, m - 1);
+      bodyHtml = `
+        <div class="cal-grid-7">
+          ${["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].map((w) => `<div class="cal-head-cell">${w}</div>`).join("")}
+          ${cells.map((c) => {
+            const dayPosts = filtered.filter((p) => (p.scheduledDate || Core.toDateKey(p.scheduledFor)) === c.dateKey);
+            return `
+            <div class="cal-cell ${c.inMonth ? "" : "out"} ${c.dateKey === "2026-12-28" ? "today" : ""}" data-drop-date="${c.dateKey}">
+                <div class="cal-date-row">
+                  <span>${c.day}</span>
+                  <button type="button" class="btn btn-xs btn-secondary" data-create-date="${c.dateKey}" title="Create post on ${c.dateKey}">+</button>
+                </div>
+                ${dayPosts.map((p) => {
+                  const pBrand = brands.find((b) => b.id === p.brandId);
+                  const bColor = pBrand?.primaryColor || "#f4bc68";
+                  return `
+                    <div class="cal-post-chip" style="border-left-color:${bColor};" draggable="true" data-drag-post="${p.id}" data-cal-open="${p.id}" title="${UI.esc(p.title)} (${p.status}) — Click to edit or drag to reschedule">
+                      <strong>${UI.esc(p.title)}</strong>
+                      <span class="muted" style="font-size:10px;">${pBrand ? UI.esc(pBrand.name.split(" ")[0]) + " · " : ""}${p.status}</span>
+                    </div>
+                  `;
+                }).join("")}
+              </div>
+            `;
+          }).join("")}
+        </div>
+      `;
+    } else if (calMode === "week") {
+      const days = Core.getWeekDays(calAnchor);
+      bodyHtml = `
+        <div class="cal-grid-7">
+          ${days.map((day) => {
+            const dayPosts = filtered.filter((p) => (p.scheduledDate || Core.toDateKey(p.scheduledFor)) === day.dateKey);
+            return `
+              <div class="cal-cell" data-drop-date="${day.dateKey}">
+                <div class="cal-date-row"><strong>${day.label}</strong><button type="button" class="btn btn-xs btn-secondary" data-create-date="${day.dateKey}">+</button></div>
+                ${dayPosts.map((p) => `
+                  <div class="cal-post-chip" draggable="true" data-drag-post="${p.id}">
+                    <strong>${p.title}</strong>
+                    <span class="muted" style="font-size:10px;">${p.platform} · ${p.status}</span>
+                  </div>
+                `).join("")}
+              </div>
+            `;
+          }).join("")}
+        </div>
+      `;
+    } else {
+      const dayPosts = filtered.filter((p) => (p.scheduledDate || Core.toDateKey(p.scheduledFor)) === calAnchor);
+      bodyHtml = `
+        <div class="card">
+          <div class="card-head">
+            <h3 class="card-title">Day View: ${calAnchor}</h3>
+            <button type="button" class="btn btn-primary btn-xs" data-create-date="${calAnchor}">+ Create Post for ${calAnchor}</button>
+          </div>
+          ${dayPosts.length === 0
+            ? UI.renderEmptyState({ badge: "Free Slot", title: "No posts planned for " + calAnchor, description: "Click + Create Post above or switch to Month view to drag a post here." })
+            : `<div class="table-wrap"><table><thead><tr><th>Title</th><th>Brand</th><th>Platform</th><th>Status</th><th>Reschedule / Actions</th></tr></thead><tbody>
+                ${dayPosts.map((p) => {
+                  const bName = brands.find((b) => b.id === p.brandId)?.name || "—";
+                  return `
+                    <tr>
+                      <td><strong>${p.title}</strong></td>
+                      <td>${bName}</td>
+                      <td>${p.platform}</td>
+                      <td><span class="badge ${Core.statusBadgeClass(p.status)}">${p.status}</span></td>
+                      <td style="display:flex; gap:6px; flex-wrap:wrap;">
+                        <input type="date" value="${calAnchor}" style="width:140px;" data-resched-input="${p.id}" />
+                        <button type="button" class="btn btn-secondary btn-xs" data-cal-dup="${p.id}">Duplicate</button>
+                      </td>
+                    </tr>
+                  `;
+                }).join("")}
+              </tbody></table></div>`
+          }
+        </div>
+      `;
+    }
+
+    $("appContent").innerHTML = `
+      <div class="cal-toolbar">
+        <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;">
+          <button type="button" class="btn btn-secondary btn-xs ${calMode === "month" ? "active" : ""}" data-cal-mode="month">Month</button>
+          <button type="button" class="btn btn-secondary btn-xs ${calMode === "week" ? "active" : ""}" data-cal-mode="week">Week</button>
+          <button type="button" class="btn btn-secondary btn-xs ${calMode === "day" ? "active" : ""}" data-cal-mode="day">Day</button>
+          <button type="button" id="btnCalPrev" class="btn btn-secondary btn-xs" title="Previous Month">‹</button>
+          <input type="date" id="calAnchorInput" value="${calAnchor}" style="width:145px;" aria-label="Calendar anchor date" />
+          <button type="button" id="btnCalNext" class="btn btn-secondary btn-xs" title="Next Month">›</button>
+          <span class="muted small">${monthLabel}</span>
+        </div>
+        <div style="display:flex; gap:8px; flex-wrap:wrap;">
+          <select id="calBrandFilter" style="width:150px;">
+            <option value="active" ${calFilterBrand === "active" ? "selected" : ""}>Active Brand</option>
+            <option value="all" ${calFilterBrand === "all" ? "selected" : ""}>All Brands</option>
+          </select>
+          <select id="calPlatFilter" style="width:155px;">
+            <option value="all">All Platforms</option>
+            ${Object.keys(Core.PLATFORM_LIMITS).map((pl) => `<option value="${pl}" ${calFilterPlatform === pl ? "selected" : ""}>${pl}</option>`).join("")}
+          </select>
+          <select id="calStatusFilter" style="width:145px;">
+            <option value="all">All Statuses</option>
+            ${Core.STATUSES.map((st) => `<option value="${st}" ${calFilterStatus === st ? "selected" : ""}>${st}</option>`).join("")}
+          </select>
+        </div>
+      </div>
+      <p class="muted small" style="margin:0 0 12px;">Tip: Drag and drop any post card onto another date to reschedule. ("Scheduled" is an internal planning status only.)</p>
+      ${bodyHtml}
+    `;
+
+    document.querySelectorAll("[data-cal-mode]").forEach((b) => b.addEventListener("click", () => { calMode = b.dataset.calMode; renderCalendar(); }));
+    $("btnCalPrev")?.addEventListener("click", () => {
+      const dt = new Date(y, m - 2, 1);
+      calAnchor = Core.toDateKey(dt);
+      renderCalendar();
+    });
+    $("btnCalNext")?.addEventListener("click", () => {
+      const dt = new Date(y, m, 1);
+      calAnchor = Core.toDateKey(dt);
+      renderCalendar();
+    });
+    document.querySelectorAll("[data-cal-open]").forEach((chip) => chip.addEventListener("click", () => {
+      editingPostId = chip.dataset.calOpen;
+      editorCaptions = [""]; activeCaptionIdx = 0; editorMediaIds = []; pendingScheduleDate = "";
+      location.hash = "#/composer";
+    }));
+    $("calAnchorInput").addEventListener("change", (e) => { if (e.target.value) { calAnchor = e.target.value; renderCalendar(); } });
+    $("calBrandFilter").addEventListener("change", (e) => { calFilterBrand = e.target.value; renderCalendar(); });
+    $("calPlatFilter").addEventListener("change", (e) => { calFilterPlatform = e.target.value; renderCalendar(); });
+    $("calStatusFilter").addEventListener("change", (e) => { calFilterStatus = e.target.value; renderCalendar(); });
+
+    document.querySelectorAll("[data-create-date]").forEach((b) => b.addEventListener("click", () => {
+      editingPostId = null;
+      editorCaptions = [""];
+      editorMediaIds = [];
+      pendingScheduleDate = b.dataset.createDate;
+      location.hash = "#/composer";
+    }));
+
+    document.querySelectorAll("[data-resched-input]").forEach((inp) => inp.addEventListener("change", async () => {
+      await Core.reschedulePost(db, inp.dataset.reschedInput, inp.value);
+      calAnchor = inp.value;
+      UI.toast("Post rescheduled to " + inp.value);
+      renderCalendar();
+    }));
+
+    document.querySelectorAll("[data-cal-dup]").forEach((b) => b.addEventListener("click", async () => {
+      await Core.duplicatePost(db, b.dataset.calDup);
+      UI.toast("Duplicated post as Draft");
+      renderCalendar();
+    }));
+
+    // Drag and drop
+    document.querySelectorAll("[data-drag-post]").forEach((chip) => {
+      chip.addEventListener("dragstart", (e) => {
+        e.dataTransfer.setData("text/plain", chip.dataset.dragPost);
+      });
+    });
+    document.querySelectorAll("[data-drop-date]").forEach((cell) => {
+      cell.addEventListener("dragover", (e) => { e.preventDefault(); cell.classList.add("drag-over"); });
+      cell.addEventListener("dragleave", () => cell.classList.remove("drag-over"));
+      cell.addEventListener("drop", async (e) => {
+        e.preventDefault();
+        cell.classList.remove("drag-over");
+        const postId = e.dataTransfer.getData("text/plain");
+        const targetDate = cell.dataset.dropDate;
+        if (postId && targetDate) {
+          await Core.reschedulePost(db, postId, targetDate);
+          UI.toast("Rescheduled to " + targetDate);
+          renderCalendar();
+        }
+      });
+    });
+  }
+
+  // --- 4. MEDIA LIBRARY ---
+  async function renderMedia() {
+    const brands = await db.repos.brands.list();
+    const brand = brands.find((b) => b.id === activeBrandId) || brands[0];
+    if (!brand) {
+      $("appContent").innerHTML = UI.renderEmptyState({ badge: "No Brand", title: "Create a brand first", description: "Media assets are isolated per brand.", actionHtml: `<a href="#/brands" class="btn btn-primary btn-sm">Go to Brands</a>` });
+      return;
+    }
+
+    const allMedia = Core.filterByBrand(await db.repos.media.list(), brand.id);
+    const q = searchQuery.toLowerCase();
+    const visible = allMedia.filter((m) => {
+      if (mediaFolderFilter !== "All" && (m.folder || "General") !== mediaFolderFilter) return false;
+      if (q && !m.name.toLowerCase().includes(q) && !(m.tags || []).join(" ").toLowerCase().includes(q)) return false;
+      return true;
+    });
+
+    const folders = ["All", "Reels", "Carousels", "Brand Assets", "UGC", "General"];
+
+    $("appContent").innerHTML = `
+      <div class="card">
+        <div class="card-head">
+          <h2 class="card-title">Upload Media to ${brand.name} (IndexedDB)</h2>
+          <span class="muted small">Images ≤ 5 MB · Videos ≤ 25 MB</span>
+        </div>
+        <form id="mediaForm" class="form-grid">
+          <div class="field"><label for="medFile">Select Image or Video *</label><input type="file" id="medFile" accept="image/*,video/*" required /></div>
+          <div class="field">
+            <label for="medFolder">Folder</label>
+            <select id="medFolder">
+              ${folders.filter((f) => f !== "All").map((f) => `<option value="${f}">${f}</option>`).join("")}
+            </select>
+          </div>
+          <div class="field full"><label for="medTags">Tags (comma-separated)</label><input type="text" id="medTags" placeholder="hook, product, ugc" /></div>
+          <div class="field full"><button type="submit" class="btn btn-primary btn-sm">Upload to IndexedDB</button></div>
+        </form>
+      </div>
+
+      <div style="display:flex; gap:8px; flex-wrap:wrap; margin:16px 0;">
+        ${folders.map((f) => `<button type="button" class="btn btn-xs btn-secondary ${mediaFolderFilter === f ? "active" : ""}" data-med-folder="${f}">${f}</button>`).join("")}
+      </div>
+
+      ${visible.length === 0
+        ? UI.renderEmptyState({ badge: "Empty Folder", title: "No media assets found", description: "Upload an image or video above or switch folders." })
+        : `<div class="grid-3">
+            ${visible.map((m) => `
+              <div class="media-card">
+                <div class="media-thumb">
+                  ${m.kind === "video"
+                    ? `<video src="${m.dataUrl}" controls></video>`
+                    : `<img src="${m.dataUrl}" alt="${UI.esc(m.name)}" loading="lazy" decoding="async" />`
+                  }
+                </div>
+                <div class="media-meta">
+                  <strong style="font-size:13px; word-break:break-all;">${m.name}</strong>
+                  <div class="muted small">${m.folder || "General"} · ${m.sizeKb || 0} KB</div>
+                  <div style="display:flex; gap:4px; flex-wrap:wrap;">
+                    ${(m.tags || []).map((t) => `<span class="badge badge-violet">#${t}</span>`).join("")}
+                  </div>
+                  <button type="button" class="btn btn-danger btn-xs mt-8" data-del-media="${m.id}">Delete Asset</button>
+                </div>
+              </div>
+            `).join("")}
+          </div>`
+      }
+    `;
+
+    document.querySelectorAll("[data-med-folder]").forEach((b) => b.addEventListener("click", () => {
+      mediaFolderFilter = b.dataset.medFolder;
+      renderMedia();
+    }));
+
+    $("mediaForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const file = $("medFile").files?.[0];
+      const check = Core.validateMediaFile(file);
+      if (!check.valid) { UI.toast(check.error); return; }
+      const dataUrl = await readFileAsDataUrl(file);
+      await db.repos.media.create({
+        brandId: brand.id,
+        name: file.name,
+        kind: check.kind,
+        folder: $("medFolder").value,
+        tags: $("medTags").value.split(",").map((s) => s.trim()).filter(Boolean),
+        sizeKb: Math.max(1, Math.round(file.size / 1024)),
+        dataUrl
+      });
+      await db.repos.activityLogs.create({ brandId: brand.id, action: `Uploaded media "${file.name}"`, actor: "User" });
+      UI.toast("Uploaded to IndexedDB");
+      renderMedia();
+    });
+
+    document.querySelectorAll("[data-del-media]").forEach((b) => b.addEventListener("click", async () => {
+      const ok = await UI.confirmDialog({ title: "Delete Media Asset?", message: "Remove this asset from IndexedDB?", confirmLabel: "Delete", danger: true });
+      if (!ok) return;
+      await db.repos.media.delete(b.dataset.delMedia);
+      UI.toast("Asset deleted");
+      renderMedia();
+    }));
+  }
+
+  // --- 5. CAMPAIGN MANAGER ---
+  async function renderCampaigns() {
+    const brands = await db.repos.brands.list();
+    const brand = brands.find((b) => b.id === activeBrandId) || brands[0];
+    if (!brand) { $("appContent").innerHTML = UI.renderEmptyState({ badge: "No Brand", title: "Create a brand first", description: "Campaigns belong to a brand workspace." }); return; }
+
+    const campaigns = Core.filterByBrand(await db.repos.campaigns.list(), brand.id);
+    const posts = Core.filterByBrand(await db.repos.posts.list(), brand.id);
+    const editing = editingCampaignId ? campaigns.find((c) => c.id === editingCampaignId) : null;
+    const platOpts = Object.keys(Core.PLATFORM_LIMITS);
+    const selPlats = editing?.platforms || ["Instagram Reels"];
+
+    $("appContent").innerHTML = `
+      <div class="grid-2">
+        <div class="card">
+          <div class="card-head">
+            <h2 class="card-title">${editing ? "Edit Campaign" : "New Campaign"} — ${brand.name}</h2>
+            ${editing ? `<button type="button" id="btnNewCamp" class="btn btn-secondary btn-xs">+ New</button>` : ""}
+          </div>
+          <form id="campForm" class="form-grid">
+            <div class="field full"><label for="caName">Campaign Name *</label><input type="text" id="caName" required value="${editing?.name || ""}" placeholder="e.g. Summer Sunscreen Launch" /></div>
+            <div class="field">
+              <label for="caObj">Objective</label>
+              <select id="caObj">
+                ${Core.CAMPAIGN_OBJECTIVES.map((o) => `<option value="${o}" ${o === (editing?.objective || "Awareness") ? "selected" : ""}>${o}</option>`).join("")}
+              </select>
+            </div>
+            <div class="field">
+              <label for="caStatus">Status</label>
+              <select id="caStatus">
+                ${["Planned", "Active", "Paused", "Completed"].map((s) => `<option value="${s}" ${s === (editing?.status || "Planned") ? "selected" : ""}>${s}</option>`).join("")}
+              </select>
+            </div>
+            <div class="field"><label for="caStart">Start Date</label><input type="date" id="caStart" value="${editing?.startDate || "2026-12-28"}" /></div>
+            <div class="field"><label for="caEnd">End Date</label><input type="date" id="caEnd" value="${editing?.endDate || "2027-01-28"}" /></div>
+            <div class="field"><label for="caPlannedPosts">Planned Posts</label><input type="text" id="caPlannedPosts" value="${editing?.plannedPosts ?? 8}" /></div>
+            <div class="field"><label for="caBudget">Optional Budget (₹)</label><input type="text" id="caBudget" value="${editing?.budget ?? 15000}" /></div>
+            <div class="field"><label for="caActualSpend">Actual Spend (₹)</label><input type="text" id="caActualSpend" value="${editing?.actualSpend ?? 0}" /></div>
+            <div class="field"><label for="caAudience">Target Audience</label><input type="text" id="caAudience" value="${editing?.audience || ""}" placeholder="Tier-1 skincare buyers" /></div>
+            <div class="field full"><label for="caThemes">Content Themes (comma-separated)</label><input type="text" id="caThemes" value="${(editing?.themes || []).join(", ")}" placeholder="Myth-busting, UGC, Offer" /></div>
+            <div class="field full">
+              <label>Platforms</label>
+              <div class="check-row">
+                ${platOpts.map((pl) => `<label class="check-pill"><input type="checkbox" name="caPlats" value="${pl}" ${selPlats.includes(pl) ? "checked" : ""} /> ${pl}</label>`).join("")}
+              </div>
+            </div>
+            <div class="field full"><button type="submit" class="btn btn-primary">${editing ? "Save Campaign" : "Create Campaign"}</button></div>
+          </form>
+        </div>
+
+        <div class="card">
+          <div class="card-head"><h2 class="card-title">Planned vs. Actual Performance (${campaigns.length})</h2></div>
+          <div style="display:flex; flex-direction:column; gap:12px;">
+            ${campaigns.length === 0
+              ? UI.renderEmptyState({ badge: "Empty", title: "No campaigns yet", description: "Create a campaign on the left and assign posts to it in Content Studio." })
+              : campaigns.map((c) => {
+                  const st = Core.compareCampaignPlannedVsActual(c, posts);
+                  return `
+                    <div class="card" style="padding:14px; background:var(--surface-2);">
+                      <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px; flex-wrap:wrap;">
+                        <div>
+                          <strong>${c.name}</strong> <span class="badge badge-violet">${c.objective || c.goal || "Awareness"}</span>
+                          <div class="muted small">${c.startDate || "—"} → ${c.endDate || "—"} · Status: <strong>${c.status}</strong></div>
+                        </div>
+                        <div style="display:flex; gap:6px;">
+                          <button type="button" class="btn btn-secondary btn-xs" data-edit-camp="${c.id}">Edit</button>
+                          <button type="button" class="btn btn-danger btn-xs" data-del-camp="${c.id}">Delete</button>
+                        </div>
+                      </div>
+                      <div class="muted small mt-8">
+                        <strong>Posts:</strong> ${st.actualPosts} created / ${st.plannedPosts} planned (${st.postCompletionPct}% · ${st.publishedCount} Published) ·
+                        <strong>Budget:</strong> ₹${st.actualSpend.toLocaleString("en-IN")} / ₹${st.budget.toLocaleString("en-IN")}
+                      </div>
+                    </div>
+                  `;
+                }).join("")
+            }
+          </div>
+        </div>
+      </div>
+    `;
+
+    $("btnNewCamp")?.addEventListener("click", () => { editingCampaignId = null; renderCampaigns(); });
+    $("campForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const payload = {
+        brandId: brand.id,
+        name: $("caName").value.trim(),
+        objective: $("caObj").value,
+        status: $("caStatus").value,
+        startDate: $("caStart").value,
+        endDate: $("caEnd").value,
+        plannedPosts: Number($("caPlannedPosts").value) || 0,
+        budget: Number($("caBudget").value) || 0,
+        actualSpend: Number($("caActualSpend").value) || 0,
+        audience: $("caAudience").value.trim(),
+        themes: $("caThemes").value.split(",").map((s) => s.trim()).filter(Boolean),
+        platforms: Array.from(document.querySelectorAll('input[name="caPlats"]:checked')).map((x) => x.value)
+      };
+      if (editing) {
+        await db.repos.campaigns.update(editing.id, payload);
+        await Core.logActivity(db, { brandId: brand.id, action: `Updated campaign "${payload.name}"`, category: "campaign" });
+        editingCampaignId = null;
+        UI.toast("Campaign updated");
+      } else {
+        await db.repos.campaigns.create(payload);
+        await Core.logActivity(db, { brandId: brand.id, action: `Created campaign "${payload.name}"`, category: "campaign" });
+        UI.toast("Campaign created");
+      }
+      renderCampaigns();
+    });
+
+    document.querySelectorAll("[data-edit-camp]").forEach((b) => b.addEventListener("click", () => { editingCampaignId = b.dataset.editCamp; renderCampaigns(); }));
+    document.querySelectorAll("[data-del-camp]").forEach((b) => b.addEventListener("click", async () => {
+      const ok = await UI.confirmDialog({ title: "Delete Campaign?", message: "Remove this campaign from IndexedDB?", confirmLabel: "Delete", danger: true });
+      if (!ok) return;
+      await db.repos.campaigns.delete(b.dataset.delCamp);
+      await Core.logActivity(db, { brandId: brand.id, action: `Deleted campaign`, category: "campaign" });
+      if (editingCampaignId === b.dataset.delCamp) editingCampaignId = null;
+      UI.toast("Campaign deleted");
+      renderCampaigns();
+    }));
+  }
+
+  // --- 6. HASHTAG MANAGER ---
+  async function renderHashtags() {
+    const brands = await db.repos.brands.list();
+    const brand = brands.find((b) => b.id === activeBrandId) || brands[0];
+    if (!brand) return;
+
+    const q = searchQuery.toLowerCase();
+    const collections = Core.filterByBrand(await db.repos.hashtags.list(), brand.id)
+      .filter((h) => !q || (h.tag || "").toLowerCase().includes(q) || (h.niche || "").toLowerCase().includes(q));
+
+    $("appContent").innerHTML = `
+      <div class="grid-2">
+        <div class="card">
+          <div class="card-head"><h2 class="card-title">Create Hashtag Collection</h2><span class="badge badge-violet">${brand.name}</span></div>
+          <p class="muted small">Save reusable tag sets by niche and platform. No live hashtag popularity data is invented.</p>
+          <form id="hashForm" class="form-grid mt-12">
+            <div class="field"><label for="hsNiche">Collection / Niche Name *</label><input type="text" id="hsNiche" required placeholder="e.g. Acne Barrier Reels" /></div>
+            <div class="field">
+              <label for="hsPlatform">Platform</label>
+              <select id="hsPlatform">
+                ${Object.keys(Core.PLATFORM_LIMITS).map((pl) => `<option value="${pl}">${pl}</option>`).join("")}
+              </select>
+            </div>
+            <div class="field full"><label for="hsTags">Hashtags (space or comma separated) *</label><textarea id="hsTags" rows="3" required placeholder="#IndianSkincare #Niacinamide #OilySkin"></textarea></div>
+            <div class="field full"><button type="submit" class="btn btn-primary btn-sm">Save Collection</button></div>
+          </form>
+        </div>
+
+        <div class="card">
+          <div class="card-head"><h2 class="card-title">Saved Collections (${collections.length})</h2></div>
+          <div style="display:flex; flex-direction:column; gap:10px;">
+            ${collections.map((h) => `
+              <div class="card" style="padding:12px; background:var(--surface-2);">
+                <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
+                  <div><strong>${h.niche || h.tier || "Collection"}</strong> <span class="badge badge-amber">${h.platform || "Instagram"}</span></div>
+                  <div style="display:flex; gap:6px;">
+                    <button type="button" class="btn btn-primary btn-xs" data-insert-hash="${h.id}">Insert into Composer</button>
+                    <button type="button" class="btn btn-danger btn-xs" data-del-hash="${h.id}">Delete</button>
+                  </div>
+                </div>
+                <div class="muted small mt-8" style="font-family:var(--font-mono); word-break:break-word;">${h.tag}</div>
+              </div>
+            `).join("")}
+          </div>
+        </div>
+      </div>
+    `;
+
+    $("hashForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const normalized = Core.normalizeHashtags($("hsTags").value).join(" ");
+      await db.repos.hashtags.create({
+        brandId: brand.id,
+        niche: $("hsNiche").value.trim(),
+        platform: $("hsPlatform").value,
+        tag: normalized
+      });
+      UI.toast("Saved hashtag collection");
+      renderHashtags();
+    });
+
+    document.querySelectorAll("[data-insert-hash]").forEach((b) => b.addEventListener("click", async () => {
+      const col = await db.repos.hashtags.get(b.dataset.insertHash);
+      if (!col) return;
+      pendingInsertHashtags = col.tag;
+      location.hash = "#/composer";
+      UI.toast("Inserted hashtags into Content Studio");
+    }));
+
+    document.querySelectorAll("[data-del-hash]").forEach((b) => b.addEventListener("click", async () => {
+      await db.repos.hashtags.delete(b.dataset.delHash);
+      UI.toast("Deleted collection");
+      renderHashtags();
+    }));
+  }
+
+  // --- 7. COMPETITOR TRACKER ---
+  async function renderCompetitors() {
+    const brands = await db.repos.brands.list();
+    const brand = brands.find((b) => b.id === activeBrandId) || brands[0];
+    if (!brand) return;
+
+    const obs = Core.filterByBrand(await db.repos.competitors.list(), brand.id);
+    const grouped = Core.groupCompetitorHistory(obs);
+
+    // Build SVG follower comparison from recorded observations
+    const maxFoll = Math.max(1000, ...obs.map((o) => Number(o.followers) || 0));
+    const chartRows = obs.slice(-6);
+
+    $("appContent").innerHTML = `
+      <div class="grid-2">
+        <div class="card">
+          <div class="card-head"><h2 class="card-title">Log Competitor Observation</h2><span class="badge badge-amber">Manual Log Only</span></div>
+          <p class="muted small">Record manual competitor snapshots over time. SocialPulse does not scrape platforms or claim real-time monitoring.</p>
+          <form id="compForm" class="form-grid mt-12">
+            <div class="field"><label for="coName">Competitor Name *</label><input type="text" id="coName" required placeholder="e.g. Minimalist" /></div>
+            <div class="field"><label for="coHandle">Handle *</label><input type="text" id="coHandle" required placeholder="@beminimalist" /></div>
+            <div class="field"><label for="coUrl">Profile URL</label><input type="url" id="coUrl" placeholder="https://instagram.com/..." /></div>
+            <div class="field">
+              <label for="coPlat">Platform</label>
+              <select id="coPlat">
+                ${Object.keys(Core.PLATFORM_LIMITS).map((pl) => `<option value="${pl}">${pl}</option>`).join("")}
+              </select>
+            </div>
+            <div class="field"><label for="coFollowers">Followers (Observed)</label><input type="text" id="coFollowers" placeholder="125000" /></div>
+            <div class="field"><label for="coFreq">Posting Frequency</label><input type="text" id="coFreq" placeholder="5 Reels/week" /></div>
+            <div class="field"><label for="coFormats">Content Formats</label><input type="text" id="coFormats" placeholder="Reels, Carousels" /></div>
+            <div class="field"><label for="coDate">Date of Observation</label><input type="date" id="coDate" value="2026-12-28" /></div>
+            <div class="field full"><label for="coNotes">Engagement Observations &amp; Notes</label><textarea id="coNotes" rows="2" placeholder="High saves on ingredient breakdowns..."></textarea></div>
+            <div class="field full"><button type="submit" class="btn btn-primary btn-sm">Record Observation</button></div>
+          </form>
+        </div>
+
+        <div style="display:flex; flex-direction:column; gap:16px;">
+          <div class="card">
+            <div class="card-head"><h2 class="card-title">Recorded Observations Chart</h2><span class="badge badge-violet">${Object.keys(grouped).length} Handles</span></div>
+            <svg viewBox="0 0 430 175" width="100%" role="img" aria-label="Manual competitor follower observations">
+              ${chartRows.map((o, idx) => {
+                const y = 20 + idx * 26;
+                const foll = Number(o.followers) || 0;
+                const w = Math.max(8, (foll / maxFoll) * 190);
+                return `
+                  <text x="4" y="${y + 4}" fill="currentColor" font-size="11">${(o.handle || o.name).slice(0, 16)} (${o.observedDate || "—"})</text>
+                  <rect x="180" y="${y - 7}" width="190" height="13" rx="4" fill="rgba(148,163,184,0.14)" />
+                  <rect x="180" y="${y - 7}" width="${w}" height="13" rx="4" fill="#9275e8" />
+                  <text x="376" y="${y + 4}" fill="#f4bc68" font-size="11" font-family="JetBrains Mono, monospace">${foll ? foll.toLocaleString("en-IN") : "—"}</text>
+                `;
+              }).join("")}
+            </svg>
+          </div>
+
+          <div class="card">
+            <div class="card-head"><h2 class="card-title">Observation Log (${obs.length})</h2></div>
+            <div class="table-wrap">
+              <table>
+                <thead><tr><th>Competitor</th><th>Observed</th><th>Freq &amp; Notes</th><th>Action</th></tr></thead>
+                <tbody>
+                  ${obs.map((o) => `
+                    <tr>
+                      <td><strong>${o.name || o.handle}</strong><div class="muted small">${o.handle} · ${o.platform || ""}</div></td>
+                      <td style="font-family:var(--font-mono); font-size:11.5px;">${o.observedDate || "—"}<div class="muted small">${o.followers ? Number(o.followers).toLocaleString("en-IN") : "—"}</div></td>
+                      <td class="muted small">${o.frequency || ""} ${o.notes || ""}</td>
+                      <td><button type="button" class="btn btn-danger btn-xs" data-del-comp="${o.id}">Del</button></td>
+                    </tr>
+                  `).join("")}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </div>
+    `;
+
+    $("compForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      await db.repos.competitors.create({
+        brandId: brand.id,
+        name: $("coName").value.trim(),
+        handle: $("coHandle").value.trim(),
+        profileUrl: $("coUrl").value.trim(),
+        platform: $("coPlat").value,
+        followers: Number($("coFollowers").value) || 0,
+        frequency: $("coFreq").value.trim(),
+        formats: $("coFormats").value.trim(),
+        observedDate: $("coDate").value,
+        notes: $("coNotes").value.trim()
+      });
+      UI.toast("Recorded competitor observation");
+      renderCompetitors();
+    });
+
+    document.querySelectorAll("[data-del-comp]").forEach((b) => b.addEventListener("click", async () => {
+      await db.repos.competitors.delete(b.dataset.delComp);
+      UI.toast("Deleted observation");
+      renderCompetitors();
+    }));
+  }
+
+  // --- 8. APPROVAL WORKFLOW & ACTIVITY HISTORY ---
+  async function renderApprovals() {
+    const brands = await db.repos.brands.list();
+    const brand = brands.find((b) => b.id === activeBrandId) || brands[0];
+    if (!brand) return;
+
+    const posts = Core.filterByBrand(await db.repos.posts.list(), brand.id);
+    const approvals = Core.filterByBrand(await db.repos.approvals.list(), brand.id);
+    const logs = Core.filterByBrand(await db.repos.activityLogs.list(), brand.id).reverse();
+
+    $("appContent").innerHTML = `
+      <p class="muted small" style="margin:0 0 14px;">Local single-user approval workflow for client sign-off simulation (not real-time team collaboration).</p>
+      <div class="grid-2">
+        <div class="card">
+          <div class="card-head"><h2 class="card-title">Review Queue (${posts.length} Posts)</h2></div>
+          <div style="display:flex; flex-direction:column; gap:12px;">
+            ${posts.map((p) => {
+              const ap = approvals.find((a) => a.postId === p.id);
+              const hist = ap?.history || [];
+              return `
+                <div class="card" style="padding:13px; background:var(--surface-2);">
+                  <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
+                    <strong>${p.title}</strong>
+                    <span class="badge ${Core.statusBadgeClass(p.status)}">${p.status}</span>
+                  </div>
+                  <div class="muted small mt-8">${p.platform} · Planned: ${p.scheduledDate || "Unscheduled"}</div>
+                  <div class="form-grid mt-8">
+                    <input type="text" placeholder="Reviewer name" value="Brand Lead" id="revName_${p.id}" />
+                    <input type="text" placeholder="Reviewer comment..." id="revComment_${p.id}" />
+                  </div>
+                  <div style="display:flex; gap:6px; flex-wrap:wrap; margin-top:8px;">
+                    <button type="button" class="btn btn-secondary btn-xs" data-app-act="In Review" data-post="${p.id}">Submit for Review</button>
+                    <button type="button" class="btn btn-primary btn-xs" data-app-act="Approved" data-post="${p.id}">Approve</button>
+                    <button type="button" class="btn btn-danger btn-xs" data-app-act="Changes Requested" data-post="${p.id}">Request Changes</button>
+                  </div>
+                  ${hist.length > 0 ? `<div class="muted small mt-8">History (${hist.length}): ${hist.map((h) => `${h.decision} (${h.reviewer} · ${h.timestamp.slice(0, 10)})`).join(" → ")}</div>` : ""}
+                </div>
+              `;
+            }).join("")}
           </div>
         </div>
 
         <div class="card">
-          <div class="card-head">
-            <h2 class="card-title">IndexedDB Schema Inspector</h2>
-            <span class="badge badge-violet">v${db.meta.version} · ${db.meta.engine}</span>
-          </div>
+          <div class="card-head"><h2 class="card-title">Full Activity History (${logs.length})</h2><span class="badge badge-emerald">Timestamped</span></div>
           <div class="table-wrap">
             <table>
-              <thead><tr><th>Repository</th><th>Records</th></tr></thead>
+              <thead><tr><th>Action</th><th>Actor</th><th>Time</th></tr></thead>
               <tbody>
-                ${db.stores.map((s) => `<tr><td><code>${s}</code></td><td style="font-family:var(--font-mono);">${counts[s]}</td></tr>`).join("")}
+                ${logs.map((l) => `
+                  <tr>
+                    <td>${l.action}</td>
+                    <td class="muted">${l.actor || "User"}</td>
+                    <td style="font-family:var(--font-mono); font-size:11px;">${(l.timestamp || l.createdAt || "").slice(0, 16).replace("T", " ")}</td>
+                  </tr>
+                `).join("")}
               </tbody>
             </table>
           </div>
         </div>
       </div>
     `;
+
+    document.querySelectorAll("[data-app-act]").forEach((b) => b.addEventListener("click", async () => {
+      const postId = b.dataset.post;
+      const decision = b.dataset.appAct;
+      const reviewer = $(`revName_${postId}`)?.value.trim() || "Reviewer";
+      const comment = $(`revComment_${postId}`)?.value.trim() || "";
+      await Core.processApprovalDecision(db, { brandId: brand.id, postId, decision, reviewer, comment });
+      UI.toast(`Status updated: ${decision}`);
+      renderApprovals();
+    }));
+  }
+
+  // --- 9. ANALYTICS & REPORTING ---
+  function renderTrendSvg(items, key, color, label) {
+    if (!items.length) return `<p class="muted small">No data in range.</p>`;
+    const maxV = Math.max(1, ...items.map((x) => Number(x[key]) || 0));
+    const w = 380;
+    const h = 110;
+    const pts = items.map((x, i) => {
+      const px = items.length === 1 ? w / 2 : 20 + (i / (items.length - 1)) * (w - 40);
+      const py = h - 22 - ((Number(x[key]) || 0) / maxV) * (h - 40);
+      return { px, py, val: x[key], date: x.date };
+    });
+    const poly = pts.map((p) => `${p.px.toFixed(1)},${p.py.toFixed(1)}`).join(" ");
+    return `
+      <svg viewBox="0 0 ${w} ${h}" width="100%" role="img" aria-label="${label}">
+        <polyline fill="none" stroke="${color}" stroke-width="2.5" points="${poly}" />
+        ${pts.map((p) => `
+          <circle cx="${p.px}" cy="${p.py}" r="4" fill="${color}" />
+          <text x="${p.px}" y="${h - 4}" text-anchor="middle" fill="#94a3b8" font-size="9.5" font-family="JetBrains Mono, monospace">${(p.date || "").slice(5)}</text>
+        `).join("")}
+      </svg>
+    `;
+  }
+
+  function renderBarSvg(groups, color) {
+    if (!groups.length) return `<p class="muted small">No rows to compare.</p>`;
+    const maxE = Math.max(1, ...groups.map((g) => g.engagement));
+    return `
+      <svg viewBox="0 0 400 ${Math.max(70, groups.length * 32 + 12)}" width="100%">
+        ${groups.map((g, i) => {
+          const y = 18 + i * 30;
+          const bw = Math.max(6, (g.engagement / maxE) * 180);
+          return `
+            <text x="4" y="${y + 4}" fill="currentColor" font-size="11">${g.label.slice(0, 18)}</text>
+            <rect x="145" y="${y - 7}" width="180" height="13" rx="4" fill="rgba(148,163,184,0.14)" />
+            <rect x="145" y="${y - 7}" width="${bw}" height="13" rx="4" fill="${color}" />
+            <text x="332" y="${y + 4}" fill="${color}" font-size="11" font-family="JetBrains Mono, monospace">${g.engagement} (${g.erByReach.toFixed(1)}%)</text>
+          `;
+        }).join("")}
+      </svg>
+    `;
+  }
+
+  async function renderAnalytics() {
+    const brands = await db.repos.brands.list();
+    const brand = brands.find((b) => b.id === activeBrandId) || brands[0];
+    if (!brand) { $("appContent").innerHTML = UI.renderEmptyState({ badge: "No Brand", title: "Create a brand first", description: "Analytics are isolated per brand." }); return; }
+
+    const allAnalytics = Core.filterByBrand(await db.repos.analytics.list(), brand.id);
+    const posts = Core.filterByBrand(await db.repos.posts.list(), brand.id);
+    const campaigns = Core.filterByBrand(await db.repos.campaigns.list(), brand.id);
+
+    const filters = { brandId: brand.id, platform: anFilterPlatform, campaignId: anFilterCampaign, dateFrom: anDateFrom, dateTo: anDateTo };
+    const dash = Analytics.computeAnalyticsDashboard(allAnalytics, posts, campaigns, filters);
+    const k = dash.kpis;
+    const sources = Array.from(new Set(allAnalytics.map((r) => r.source || "Manual")));
+    const report = Analytics.buildReportModel(brand, dash, filters, sources);
+
+    $("appContent").innerHTML = `
+      <!-- Filter & Export Bar -->
+      <div class="card no-print" style="margin-bottom:16px;">
+        <div style="display:flex; justify-content:space-between; align-items:flex-end; gap:10px; flex-wrap:wrap;">
+          <div style="display:flex; gap:10px; flex-wrap:wrap;">
+            <div class="field"><label>Platform</label><select id="anPlat" style="width:155px;"><option value="all">All Platforms</option>${Object.keys(Core.PLATFORM_LIMITS).map((pl) => `<option value="${pl}" ${anFilterPlatform === pl ? "selected" : ""}>${pl}</option>`).join("")}</select></div>
+            <div class="field"><label>Campaign</label><select id="anCamp" style="width:165px;"><option value="all">All Campaigns</option>${campaigns.map((c) => `<option value="${c.id}" ${anFilterCampaign === c.id ? "selected" : ""}>${c.name}</option>`).join("")}</select></div>
+            <div class="field"><label>From</label><input type="date" id="anFrom" value="${anDateFrom}" style="width:140px;" /></div>
+            <div class="field"><label>To</label><input type="date" id="anTo" value="${anDateTo}" style="width:140px;" /></div>
+          </div>
+          <div style="display:flex; gap:8px;">
+            <button type="button" id="btnExportAnCsv" class="btn btn-secondary btn-sm">Export CSV</button>
+            <button type="button" id="btnPrintAnPdf" class="btn btn-primary btn-sm">Print / Save PDF Report</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Branded Print Report Header -->
+      <div class="card" style="margin-bottom:16px; border-left:4px solid var(--amber);">
+        <div class="card-head">
+          <div>
+            <h2 class="card-title">${report.brandName} (${report.brandHandle}) — Performance Report</h2>
+            <div class="muted small">Reporting Period: ${report.reportingPeriod} · ${report.disclosure}</div>
+          </div>
+          ${brand.isDemo ? `<span class="badge badge-amber">DEMO / SIMULATED</span>` : `<span class="badge badge-emerald">LOCAL DATA</span>`}
+        </div>
+        <div class="grid-4">
+          <div class="kpi-card"><span class="kpi-label">Planned / Published</span><span class="kpi-val">${k.plannedPosts} / ${k.publishedPosts}</span><span class="kpi-sub">Consistency: ${k.publishingConsistency.toFixed(0)}%</span></div>
+          <div class="kpi-card"><span class="kpi-label">Drafts / Pending Appr.</span><span class="kpi-val">${k.drafts} / ${k.pendingApprovals}</span><span class="kpi-sub">Workflow queue</span></div>
+          <div class="kpi-card"><span class="kpi-label">Total Reach / Impr.</span><span class="kpi-val">${k.totalReach.toLocaleString("en-IN")}</span><span class="kpi-sub">Impr: ${k.totalImpressions.toLocaleString("en-IN")}</span></div>
+          <div class="kpi-card"><span class="kpi-label">Total Engagement</span><span class="kpi-val" style="color:var(--amber);">${k.totalEngagement.toLocaleString("en-IN")}</span><span class="kpi-sub">Likes+Comm+Shares+Saves</span></div>
+          <div class="kpi-card"><span class="kpi-label">Avg ER (By Reach)</span><span class="kpi-val" style="color:var(--emerald);">${k.avgErByReach.toFixed(2)}%</span><span class="kpi-sub">Engagement / Reach</span></div>
+          <div class="kpi-card"><span class="kpi-label">Avg ER (By Followers)</span><span class="kpi-val">${k.avgErByFollowers.toFixed(2)}%</span><span class="kpi-sub">Followers: ${k.latestFollowers.toLocaleString("en-IN")}</span></div>
+          <div class="kpi-card"><span class="kpi-label">Follower Growth</span><span class="kpi-val" style="color:var(--violet);">${k.followerGrowth >= 0 ? "+" : ""}${k.followerGrowth.toLocaleString("en-IN")}</span><span class="kpi-sub">Current − Previous</span></div>
+          <div class="kpi-card"><span class="kpi-label">Publishing Consistency</span><span class="kpi-val">${k.publishingConsistency.toFixed(0)}%</span><span class="kpi-sub">Published / Planned</span></div>
+        </div>
+      </div>
+
+      <!-- 7 Visualizations -->
+      <div class="grid-3" style="margin-bottom:16px;">
+        <div class="card"><h3 class="card-title">Reach Trend</h3>${renderTrendSvg(dash.trends, "reach", "#f4bc68", "Reach trend")}</div>
+        <div class="card"><h3 class="card-title">Engagement Trend</h3>${renderTrendSvg(dash.trends, "engagement", "#10b981", "Engagement trend")}</div>
+        <div class="card"><h3 class="card-title">Follower Growth</h3>${renderTrendSvg(dash.trends, "followers", "#9275e8", "Follower growth")}</div>
+      </div>
+
+      <div class="grid-2" style="margin-bottom:16px;">
+        <div class="card"><h3 class="card-title">Platform Comparison (Eng &amp; ER%)</h3>${renderBarSvg(dash.platformBreakdown, "#f4bc68")}</div>
+        <div class="card"><h3 class="card-title">Content Format Comparison (Eng &amp; ER%)</h3>${renderBarSvg(dash.formatBreakdown, "#9275e8")}</div>
+      </div>
+
+      <div class="grid-2" style="margin-bottom:16px;">
+        <div class="card">
+          <h3 class="card-title">Top-Performing Posts</h3>
+          <div class="table-wrap"><table><thead><tr><th>Post / Date</th><th>Platform</th><th>Reach</th><th>Eng.</th><th>ER%</th></tr></thead><tbody>
+            ${dash.topPosts.map((p) => `<tr><td><strong>${p.title}</strong><div class="muted small">${p.source}</div></td><td>${p.platform}</td><td>${p.reach.toLocaleString("en-IN")}</td><td>${p.engagement}</td><td>${p.erByReach.toFixed(2)}%</td></tr>`).join("")}
+          </tbody></table></div>
+        </div>
+        <div class="card">
+          <h3 class="card-title">Campaign Comparison &amp; Recommendations</h3>
+          <div class="table-wrap"><table><thead><tr><th>Campaign</th><th>Objective</th><th>Reach</th><th>Eng.</th><th>ER%</th></tr></thead><tbody>
+            ${dash.campaignComparison.map((c) => `<tr><td><strong>${c.name}</strong></td><td>${c.objective}</td><td>${c.reach.toLocaleString("en-IN")}</td><td>${c.engagement}</td><td>${c.erByReach.toFixed(2)}%</td></tr>`).join("")}
+          </tbody></table></div>
+          <div class="muted small mt-12"><strong>Recommendations:</strong> ${report.recommendations.join(" ")}</div>
+        </div>
+      </div>
+
+      <!-- Manual Entry + CSV Import -->
+      <div class="grid-2 no-print">
+        <div class="card">
+          <div class="card-head"><h3 class="card-title">Manual Analytics Entry</h3><span class="badge badge-emerald">IndexedDB</span></div>
+          <form id="anManualForm" class="form-grid">
+            <div class="field"><label>Date *</label><input type="date" id="amDate" required value="2026-12-28" /></div>
+            <div class="field"><label>Source</label><input type="text" id="amSource" value="Manual (Instagram Insights)" /></div>
+            <div class="field"><label>Platform</label><select id="amPlat">${Object.keys(Core.PLATFORM_LIMITS).map((pl) => `<option value="${pl}">${pl}</option>`).join("")}</select></div>
+            <div class="field"><label>Format</label><select id="amFmt">${["Reel", "Carousel", "Static Post", "Story"].map((f) => `<option value="${f}">${f}</option>`).join("")}</select></div>
+            <div class="field full"><label>Post Title / Label</label><input type="text" id="amTitle" placeholder="e.g. Year-End Routine Reel" /></div>
+            <div class="field"><label>Reach *</label><input type="text" id="amReach" required value="5000" /></div>
+            <div class="field"><label>Impressions</label><input type="text" id="amImpr" value="6200" /></div>
+            <div class="field"><label>Likes</label><input type="text" id="amLikes" value="180" /></div>
+            <div class="field"><label>Comments</label><input type="text" id="amComm" value="20" /></div>
+            <div class="field"><label>Shares</label><input type="text" id="amShares" value="15" /></div>
+            <div class="field"><label>Saves</label><input type="text" id="amSaves" value="45" /></div>
+            <div class="field"><label>Followers</label><input type="text" id="amFoll" value="12520" /></div>
+            <div class="field"><label>Link Clicks / Video Views</label><input type="text" id="amClicks" value="40" /></div>
+            <div class="field full"><button type="submit" class="btn btn-primary btn-sm">Add Analytics Record</button></div>
+          </form>
+        </div>
+
+        <div class="card">
+          <div class="card-head"><h3 class="card-title">Structured CSV Import (Safe Non-Overwrite)</h3><span class="badge badge-violet">Preview &amp; Map</span></div>
+          <p class="muted small">Upload or paste CSV (<code>Date,Platform,Post,Reach,Impressions,Likes,Comments,Shares,Saves,Followers</code>).</p>
+          <input type="file" id="anCsvFile" accept=".csv,text/csv" class="mt-8" />
+          <textarea id="anCsvText" rows="4" class="mt-8" placeholder="Date,Platform,Post,Reach,Impressions,Likes,Comments,Shares,Saves,Followers&#10;2026-12-28,Instagram Reels,Year End Reel,14000,16500,450,35,60,120,12580"></textarea>
+          <div style="display:flex; gap:8px; margin-top:8px;">
+            <button type="button" id="btnPreviewAnCsv" class="btn btn-secondary btn-sm">Preview &amp; Validate CSV</button>
+            ${csvPreviewState && csvPreviewState.validRows.length > 0 ? `<button type="button" id="btnCommitAnCsv" class="btn btn-primary btn-sm">Import ${csvPreviewState.validRows.length} Valid Row(s)</button>` : ""}
+          </div>
+          <div id="anCsvSummary" class="muted small mt-8">
+            ${csvPreviewState
+              ? (csvPreviewState.error
+                  ? `<span style="color:var(--rose);">${csvPreviewState.error}</span>`
+                  : `Valid: <strong>${csvPreviewState.validRows.length}</strong> · Duplicates skipped: <strong>${csvPreviewState.duplicates.length}</strong> · Invalid rows: <strong>${csvPreviewState.invalidRows.length}</strong>`)
+              : ""}
+          </div>
+        </div>
+      </div>
+    `;
+
+    $("anPlat").addEventListener("change", (e) => { anFilterPlatform = e.target.value; renderAnalytics(); });
+    $("anCamp").addEventListener("change", (e) => { anFilterCampaign = e.target.value; renderAnalytics(); });
+    $("anFrom").addEventListener("change", (e) => { anDateFrom = e.target.value; renderAnalytics(); });
+    $("anTo").addEventListener("change", (e) => { anDateTo = e.target.value; renderAnalytics(); });
+
+    $("btnExportAnCsv").addEventListener("click", () => {
+      const csv = Analytics.exportAnalyticsCsv(allAnalytics);
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8;" }));
+      a.download = `socialpulse-${brand.name.toLowerCase().replace(/[^a-z0-9]/g, "-")}-analytics.csv`;
+      a.click();
+      UI.toast("Exported analytics CSV");
+    });
+
+    $("btnPrintAnPdf").addEventListener("click", () => window.print());
+
+    $("anManualForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      await db.repos.analytics.create({
+        brandId: brand.id,
+        date: $("amDate").value,
+        source: $("amSource").value.trim() || "Manual",
+        platform: $("amPlat").value,
+        format: $("amFmt").value,
+        postTitle: $("amTitle").value.trim(),
+        reach: Number($("amReach").value) || 0,
+        impressions: Number($("amImpr").value) || 0,
+        likes: Number($("amLikes").value) || 0,
+        comments: Number($("amComm").value) || 0,
+        shares: Number($("amShares").value) || 0,
+        saves: Number($("amSaves").value) || 0,
+        followers: Number($("amFoll").value) || 0,
+        linkClicks: Number($("amClicks").value) || 0
+      });
+      await Core.logActivity(db, { brandId: brand.id, action: `Logged manual analytics (${$("amDate").value})`, category: "analytics" });
+      UI.toast("Added analytics record");
+      renderAnalytics();
+    });
+
+    $("anCsvFile").addEventListener("change", (e) => {
+      const f = e.target.files?.[0];
+      if (!f) return;
+      const r = new FileReader();
+      r.onload = () => {
+        $("anCsvText").value = String(r.result || "");
+        csvPreviewState = Analytics.parseAnalyticsCsv($("anCsvText").value, null, allAnalytics);
+        renderAnalytics();
+      };
+      r.readAsText(f);
+    });
+
+    $("btnPreviewAnCsv").addEventListener("click", () => {
+      csvPreviewState = Analytics.parseAnalyticsCsv($("anCsvText").value, null, allAnalytics);
+      renderAnalytics();
+    });
+
+    $("btnCommitAnCsv")?.addEventListener("click", async () => {
+      if (!csvPreviewState || !csvPreviewState.validRows.length) return;
+      for (const row of csvPreviewState.validRows) {
+        await db.repos.analytics.create({ ...row, brandId: brand.id });
+      }
+      await Core.logActivity(db, { brandId: brand.id, action: `Imported ${csvPreviewState.validRows.length} analytics CSV rows`, category: "analytics" });
+      UI.toast(`Imported ${csvPreviewState.validRows.length} rows (skipped ${csvPreviewState.duplicates.length} duplicates)`);
+      csvPreviewState = null;
+      renderAnalytics();
+    });
+  }
+
+  // --- 10. CONTENT ASSISTANT ---
+  async function renderAssistant() {
+    const brands = await db.repos.brands.list();
+    const brand = brands.find((b) => b.id === activeBrandId) || brands[0];
+    const provider = Assistant.createContentProvider();
+
+    const topicDefault = brand ? `${brand.industry || "Product"} Hero Offer` : "Product Launch";
+    const out = await provider.generate({
+      topic: topicDefault,
+      platform: "Instagram Reels",
+      tone: Assistant.TONE_SUGGESTIONS[0],
+      pillar: Assistant.PILLAR_SUGGESTIONS[0],
+      audience: brand?.audience || "Target buyers"
+    });
+
+    const renderResults = (res, platform) => {
+      $("asstOutput").innerHTML = `
+        <div class="card">
+          <div class="card-head">
+            <h3 class="card-title">Generated Ideas &amp; Templates</h3>
+            <span class="badge badge-amber">${res.providerLabel}</span>
+          </div>
+          <p class="muted small"><strong>Platform Guidance (${platform} · Limit ${res.platformGuidance.limit} chars):</strong> ${res.platformGuidance.guidance}</p>
+
+          <div class="mt-12">
+            <strong>Content Ideas</strong>
+            <ul style="margin:6px 0 0; padding-left:18px; font-size:13px;">${res.ideas.map((i) => `<li>${i}</li>`).join("")}</ul>
+          </div>
+
+          <div class="mt-12">
+            <strong>Caption Variations (Send directly to Content Studio)</strong>
+            <div style="display:flex; flex-direction:column; gap:8px; margin-top:6px;">
+              ${res.variations.map((v, idx) => `
+                <div class="card" style="padding:10px; background:var(--surface-2);">
+                  <div style="font-size:12.5px;">${v}</div>
+                  <button type="button" class="btn btn-primary btn-xs mt-8" data-send-var="${idx}">Use in Content Studio →</button>
+                </div>
+              `).join("")}
+            </div>
+          </div>
+
+          <div class="mt-12">
+            <strong>Recommended CTAs &amp; Pillars</strong>
+            <div class="muted small mt-8">CTAs: ${res.ctas.join(" · ")}</div>
+            <div class="muted small mt-8">Pillars: ${res.pillars.join(" · ")}</div>
+          </div>
+        </div>
+      `;
+
+      document.querySelectorAll("[data-send-var]").forEach((b) => b.addEventListener("click", () => {
+        pendingAssistantDraft = {
+          title: $("asTopic").value.trim() || "Assistant Draft",
+          platform: $("asPlat").value,
+          captions: res.variations
+        };
+        editingPostId = null;
+        location.hash = "#/composer";
+        UI.toast("Loaded 3 caption variations into Content Studio");
+      }));
+    };
+
+    $("appContent").innerHTML = `
+      <div class="grid-2">
+        <div class="card">
+          <div class="card-head"><h2 class="card-title">Brief &amp; Assistant Controls</h2><span class="badge badge-violet">No API Keys Needed</span></div>
+          <p class="muted small">Provider abstraction ready for future LLM endpoints. Currently running local rule-based templates (zero fake AI claims).</p>
+          <form id="asstForm" class="form-grid mt-12">
+            <div class="field full"><label>Topic / Offer *</label><input type="text" id="asTopic" value="${topicDefault}" required /></div>
+            <div class="field"><label>Platform</label><select id="asPlat">${Object.keys(Assistant.PLATFORM_GUIDANCE).map((p) => `<option value="${p}">${p}</option>`).join("")}</select></div>
+            <div class="field"><label>Tone</label><select id="asTone">${Assistant.TONE_SUGGESTIONS.map((t) => `<option value="${t}">${t}</option>`).join("")}</select></div>
+            <div class="field"><label>Content Pillar</label><select id="asPillar">${Assistant.PILLAR_SUGGESTIONS.map((p) => `<option value="${p}">${p}</option>`).join("")}</select></div>
+            <div class="field"><label>Target Audience</label><input type="text" id="asAud" value="${brand?.audience || "D2C shoppers"}" /></div>
+            <div class="field full"><button type="submit" class="btn btn-primary btn-sm">Generate Variations</button></div>
+          </form>
+        </div>
+        <div id="asstOutput"></div>
+      </div>
+    `;
+
+    renderResults(out, "Instagram Reels");
+
+    $("asstForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const res = await provider.generate({
+        topic: $("asTopic").value,
+        platform: $("asPlat").value,
+        tone: $("asTone").value,
+        pillar: $("asPillar").value,
+        audience: $("asAud").value
+      });
+      renderResults(res, $("asPlat").value);
+    });
+  }
+
+  // --- 11. PLATFORM INTEGRATION READINESS ---
+  function renderIntegrations() {
+    const adapters = Integrations.getAdapters();
+    $("appContent").innerHTML = `
+      <div class="card" style="margin-bottom:16px; border-left:4px solid var(--violet);">
+        <h2 class="card-title">Integration Architecture Disclosure</h2>
+        <p class="muted small" style="margin-top:6px;">
+          SocialPulse runs 100% client-side on GitHub Pages. Real OAuth flows, token vaults, scheduled auto-publishing, and live Insights sync require a secure backend server—never store app secrets in browser code.
+        </p>
+      </div>
+      <div class="grid-2">
+        ${adapters.map((a) => `
+          <div class="card">
+            <div class="card-head">
+              <h3 class="card-title">${a.name}</h3>
+              <span class="badge badge-amber">${a.status}</span>
+            </div>
+            <div class="muted small"><strong>Capabilities:</strong> ${a.capabilities.join(" · ")}</div>
+            <div class="muted small mt-8"><strong>Required Scopes:</strong> <code>${a.requiredPermissions.join("</code> <code>")}</code></div>
+            <div class="muted small mt-8"><strong>Backend Requirement:</strong> ${a.backendRequirements}</div>
+          </div>
+        `).join("")}
+      </div>
+    `;
+  }
+
+  // --- SETTINGS, BACKUP & STORAGE ---
+  async function renderSettings() {
+    const counts = {};
+    for (const s of db.stores) counts[s] = (await db.repos[s].list()).length;
+    const theme = DB.getThemePreference();
+
+    const mediaItems = await db.repos.media.list();
+    const mediaKb = mediaItems.reduce((sum, m) => sum + (Number(m.sizeKb) || 0), 0);
+    let quotaText = "Unavailable in this browser";
+    let warnHtml = "";
+    if (navigator.storage && navigator.storage.estimate) {
+      try {
+        const est = await navigator.storage.estimate();
+        const usedMb = ((est.usage || 0) / (1024 * 1024)).toFixed(2);
+        const quotaMb = ((est.quota || 0) / (1024 * 1024)).toFixed(0);
+        const pct = est.quota ? ((est.usage / est.quota) * 100).toFixed(2) : "0";
+        quotaText = `${usedMb} MB used of ${quotaMb} MB (${pct}%)`;
+        if (Number(pct) > 80 || mediaKb > 15360) {
+          warnHtml = `<div class="badge badge-rose mt-8">Storage Warning: Consider exporting Media Archive &amp; pruning unused assets.</div>`;
+        }
+      } catch {}
+    }
+    const lastBackup = localStorage.getItem("socialpulse_last_backup") || "Never";
+
+    $("appContent").innerHTML = `
+      <div class="grid-2">
+        <div class="card">
+          <div class="card-head"><h2 class="card-title">Backup &amp; Restore (JSON)</h2><span class="badge badge-emerald">Last Backup: ${lastBackup}</span></div>
+          <p class="muted small">Export full workspace JSON or a separate Media Archive. Imports validate schema and detect ID conflicts before writing.</p>
+          <div style="display:flex; gap:8px; flex-wrap:wrap; margin-top:12px;">
+            <button type="button" id="btnExportFull" class="btn btn-primary btn-sm">Export Workspace (.json)</button>
+            <button type="button" id="btnExportMedia" class="btn btn-secondary btn-sm">Export Media Archive</button>
+          </div>
+          <div class="mt-12">
+            <label class="muted small" for="bkImportFile">Import Workspace Backup (.json)</label>
+            <input type="file" id="bkImportFile" accept=".json,application/json" class="mt-8" />
+          </div>
+          <div id="bkPreviewBox" class="mt-12">
+            ${backupPreviewState
+              ? (backupPreviewState.valid
+                  ? `<div class="card" style="padding:12px; background:var(--surface-2);">
+                      <div class="small"><strong>Backup Valid:</strong> ${backupPreviewState.totalIncoming} records · <strong>${backupPreviewState.conflicts}</strong> ID conflict(s)</div>
+                      <div style="display:flex; gap:8px; margin-top:8px;">
+                        <button type="button" id="btnImportMerge" class="btn btn-secondary btn-xs">Merge (Skip Conflicts)</button>
+                        <button type="button" id="btnImportReplace" class="btn btn-danger btn-xs">Replace Workspace</button>
+                      </div>
+                    </div>`
+                  : `<div class="badge badge-rose">${backupPreviewState.error}</div>`)
+              : ""}
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-head"><h2 class="card-title">Storage Management &amp; Cleanup</h2><span class="badge badge-violet">IndexedDB v${db.meta.version}</span></div>
+          <div class="muted small"><strong>Browser Quota:</strong> ${quotaText}</div>
+          <div class="muted small mt-8"><strong>Uploaded Media Size:</strong> ${(mediaKb / 1024).toFixed(2)} MB (${mediaItems.length} files)</div>
+          ${warnHtml}
+          <div style="display:flex; gap:8px; flex-wrap:wrap; margin-top:14px;">
+            <button type="button" id="btnSettingsTheme" class="btn btn-secondary btn-sm">Theme: ${theme === "dark" ? "Dark" : "Light"}</button>
+            <button type="button" id="btnClearLogs" class="btn btn-secondary btn-sm">Clear Activity Logs</button>
+            <button type="button" id="btnResetDemo" class="btn btn-danger btn-sm">Reset Demo Data</button>
+          </div>
+          <div class="table-wrap mt-12"><table><thead><tr><th>Repository</th><th>Records</th></tr></thead><tbody>
+            ${db.stores.map((s) => `<tr><td><code>${s}</code></td><td style="font-family:var(--font-mono);">${counts[s]}</td></tr>`).join("")}
+          </tbody></table></div>
+        </div>
+      </div>
+    `;
+
+    $("btnExportFull").addEventListener("click", async () => {
+      const data = await Backup.exportWorkspace(db);
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: "application/json" }));
+      a.download = `socialpulse-backup-${new Date().toISOString().slice(0, 10)}.json`;
+      a.click();
+      localStorage.setItem("socialpulse_last_backup", new Date().toLocaleDateString("en-IN"));
+      UI.toast("Exported full workspace backup");
+      renderSettings();
+    });
+
+    $("btnExportMedia").addEventListener("click", async () => {
+      const data = await Backup.exportMediaArchive(db);
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: "application/json" }));
+      a.download = `socialpulse-media-archive-${new Date().toISOString().slice(0, 10)}.json`;
+      a.click();
+      UI.toast("Exported media archive");
+    });
+
+    $("bkImportFile").addEventListener("change", (e) => {
+      const f = e.target.files?.[0];
+      if (!f) return;
+      const r = new FileReader();
+      r.onload = async () => {
+        try {
+          const parsed = JSON.parse(String(r.result || "{}"));
+          const preview = await Backup.previewBackupImport(db, parsed);
+          backupPreviewState = { ...preview, payload: parsed };
+        } catch {
+          backupPreviewState = { valid: false, error: "Invalid JSON file." };
+        }
+        renderSettings();
+      };
+      r.readAsText(f);
+    });
+
+    $("btnImportMerge")?.addEventListener("click", async () => {
+      const res = await Backup.importWorkspace(db, backupPreviewState.payload, "merge");
+      backupPreviewState = null;
+      await renderBrandSelector();
+      UI.toast(`Merged ${res.imported} records (skipped ${res.skipped} conflicts)`);
+      renderSettings();
+    });
+
+    $("btnImportReplace")?.addEventListener("click", async () => {
+      const ok = await UI.confirmDialog({ title: "Replace Entire Workspace?", message: "This overwrites all existing IndexedDB records with the backup.", confirmLabel: "Replace Workspace", danger: true });
+      if (!ok) return;
+      const res = await Backup.importWorkspace(db, backupPreviewState.payload, "replace");
+      backupPreviewState = null;
+      await renderBrandSelector();
+      UI.toast(`Restored ${res.imported} records`);
+      renderSettings();
+    });
+
+    $("btnClearLogs").addEventListener("click", async () => {
+      const ok = await UI.confirmDialog({ title: "Clear Activity Logs?", message: "Remove all activity log entries to free space?", confirmLabel: "Clear Logs", danger: true });
+      if (!ok) return;
+      await db.repos.activityLogs.clear();
+      UI.toast("Activity logs cleared");
+      renderSettings();
+    });
 
     $("btnSettingsTheme").addEventListener("click", () => {
       const next = DB.setThemePreference(DB.getThemePreference() === "dark" ? "light" : "dark");
@@ -201,23 +1787,24 @@
   function renderPlaceholder(routeKey) {
     const info = ROUTES[routeKey];
     $("appContent").innerHTML = UI.renderEmptyState({
-      badge: "Phase 1 Shell Placeholder",
+      badge: "Coming in Phase 3 / 4",
       title: info.title,
-      description: `${info.sub}. The IndexedDB repository layer and navigation route are wired and ready for Phase 2+ implementation.`,
-      actionHtml: `<a href="#/dashboard" class="btn btn-primary btn-sm">Back to Dashboard</a>`
+      description: `${info.sub}. Brand Workspaces, Content Studio, Calendar, and Media Library are live now.`,
+      actionHtml: `<a href="#/composer" class="btn btn-primary btn-sm">Open Content Studio</a>`
     });
   }
 
   async function handleResetDemo() {
     const ok = await UI.confirmDialog({
       title: "Reset Demo Data?",
-      message: "This will clear all local IndexedDB stores and restore the two fictional demo brands (Kora Botanics & Veloce Coffee).",
+      message: "This clears all IndexedDB stores and restores Kora Botanics (Demo) & Veloce Coffee (Demo). Tip: Export a Workspace JSON backup in Settings first if you created custom brands or posts.",
       confirmLabel: "Reset Demo Data",
       danger: true
     });
     if (!ok) return;
     $("appContent").innerHTML = UI.renderLoading("Restoring demo workspace…");
     await Demo.seedDemoData(db);
+    editingBrandId = null; editingPostId = null; editorCaptions = [""]; editorMediaIds = [];
     await renderBrandSelector();
     await renderRoute();
     UI.toast("Demo data reset cleanly");
@@ -236,6 +1823,17 @@
     $("sidebar").classList.remove("open");
 
     if (route === "dashboard") return renderDashboard();
+    if (route === "brands") return renderBrands();
+    if (route === "composer") return renderComposer();
+    if (route === "assistant") return renderAssistant();
+    if (route === "calendar") return renderCalendar();
+    if (route === "media") return renderMedia();
+    if (route === "campaigns") return renderCampaigns();
+    if (route === "analytics") return renderAnalytics();
+    if (route === "hashtags") return renderHashtags();
+    if (route === "competitors") return renderCompetitors();
+    if (route === "approvals") return renderApprovals();
+    if (route === "integrations") return renderIntegrations();
     if (route === "settings") return renderSettings();
     return renderPlaceholder(route);
   }
@@ -244,9 +1842,13 @@
     applyTheme(DB.getThemePreference());
     $("appContent").innerHTML = UI.renderLoading("Initializing IndexedDB…");
 
-    db = await DB.createDatabase();
-    const existingBrands = await db.repos.brands.list();
-    if (existingBrands.length === 0) {
+    try {
+      db = await DB.createDatabase();
+    } catch {
+      db = await DB.createDatabase({ forceMemory: true });
+      UI.toast("IndexedDB unavailable — running in temporary memory mode");
+    }
+    if ((await db.repos.brands.list()).length === 0) {
       await Demo.seedDemoData(db);
     }
     await renderBrandSelector();
@@ -254,12 +1856,14 @@
     $("brandSelector").addEventListener("change", (e) => {
       activeBrandId = e.target.value;
       localStorage.setItem("socialpulse_active_brand", activeBrandId);
+      editingPostId = null; editorCaptions = [""]; editorMediaIds = [];
       renderRoute();
     });
 
     $("searchInput").addEventListener("input", (e) => {
       searchQuery = e.target.value;
-      if (getRoute() === "dashboard") renderDashboard();
+      const r = getRoute();
+      if (r === "dashboard" || r === "calendar" || r === "media" || r === "hashtags") renderRoute();
     });
 
     $("btnThemeToggle").addEventListener("click", () => {
@@ -274,6 +1878,34 @@
 
     if (!location.hash) location.hash = "#/dashboard";
     await renderRoute();
+
+    // Online / Offline indicator
+    const syncNet = () => {
+      const el = $("spNetStatus");
+      if (!el) return;
+      const online = navigator.onLine;
+      el.textContent = online ? "Online" : "Offline (Local)";
+      el.className = "badge " + (online ? "badge-emerald" : "badge-amber");
+    };
+    syncNet();
+    window.addEventListener("online", syncNet);
+    window.addEventListener("offline", syncNet);
+
+    // Safe PWA Service Worker registration
+    if ("serviceWorker" in navigator) {
+      navigator.serviceWorker.register("./sw.js").then((reg) => {
+        reg.addEventListener("updatefound", () => {
+          const nw = reg.installing;
+          if (!nw) return;
+          nw.addEventListener("statechange", () => {
+            if (nw.state === "installed" && navigator.serviceWorker.controller) {
+              nw.postMessage({ type: "SKIP_WAITING" });
+              UI.toast("App shell updated — refresh for latest version");
+            }
+          });
+        });
+      }).catch(() => {});
+    }
   }
 
   boot();

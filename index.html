@@ -5,6 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>SocialPulse — Social Media Management &amp; Intelligence Platform</title>
   <meta name="description" content="Local-first Social Media Management & Intelligence SaaS powered by IndexedDB." />
+  <meta name="theme-color" content="#0b1120" />
+  <link rel="manifest" href="manifest.webmanifest" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
@@ -28,7 +30,7 @@
         <div class="brand">
           <div class="brand-mark" aria-hidden="true">SP</div>
           <div>
-            <div class="brand-title">SocialPulse <span class="badge badge-amber">v0.1</span></div>
+            <div class="brand-title">SocialPulse <span class="badge badge-amber">v0.2</span></div>
             <div class="brand-sub">Social Intelligence Suite</div>
           </div>
         </div>
@@ -37,37 +39,40 @@
 
       <div class="sb-scroll">
         <div>
-          <span class="sb-label">Core</span>
+          <span class="sb-label">Workspace &amp; Content</span>
           <nav class="sb-nav">
             <a class="nav-link active" href="#/dashboard"><span>Dashboard</span></a>
-            <a class="nav-link" href="#/composer"><span>Post Composer</span><span class="nav-soon">P2</span></a>
-            <a class="nav-link" href="#/calendar"><span>Content Calendar</span><span class="nav-soon">P2</span></a>
-            <a class="nav-link" href="#/media"><span>Media Library</span><span class="nav-soon">P2</span></a>
+            <a class="nav-link" href="#/brands"><span>Brand Workspaces</span></a>
+            <a class="nav-link" href="#/composer"><span>Content Studio</span></a>
+            <a class="nav-link" href="#/assistant"><span>Content Assistant</span></a>
+            <a class="nav-link" href="#/calendar"><span>Content Calendar</span></a>
+            <a class="nav-link" href="#/media"><span>Media Library</span></a>
           </nav>
         </div>
 
         <div>
           <span class="sb-label">Intelligence</span>
           <nav class="sb-nav">
-            <a class="nav-link" href="#/campaigns"><span>Campaigns</span><span class="nav-soon">P3</span></a>
-            <a class="nav-link" href="#/analytics"><span>Analytics</span><span class="nav-soon">P3</span></a>
-            <a class="nav-link" href="#/hashtags"><span>Hashtag Studio</span><span class="nav-soon">P3</span></a>
-            <a class="nav-link" href="#/competitors"><span>Competitor Radar</span><span class="nav-soon">P4</span></a>
+            <a class="nav-link" href="#/campaigns"><span>Campaigns</span></a>
+            <a class="nav-link" href="#/analytics"><span>Analytics</span></a>
+            <a class="nav-link" href="#/hashtags"><span>Hashtag Studio</span></a>
+            <a class="nav-link" href="#/competitors"><span>Competitor Radar</span></a>
           </nav>
         </div>
 
         <div>
           <span class="sb-label">Operations</span>
           <nav class="sb-nav">
-            <a class="nav-link" href="#/approvals"><span>Approvals</span><span class="nav-soon">P4</span></a>
-            <a class="nav-link" href="#/settings"><span>Settings &amp; Storage</span></a>
+            <a class="nav-link" href="#/approvals"><span>Approvals &amp; Logs</span></a>
+            <a class="nav-link" href="#/integrations"><span>Integrations</span></a>
+            <a class="nav-link" href="#/settings"><span>Settings &amp; Backup</span></a>
           </nav>
         </div>
       </div>
 
       <div class="sb-foot">
         <button type="button" id="btnThemeToggle" class="btn btn-secondary btn-sm">Theme: Dark</button>
-        <div class="sb-meta">Local-First IndexedDB • Phase 1</div>
+        <div class="sb-meta">Local-First IndexedDB • Phase 2</div>
       </div>
     </aside>
 
@@ -82,9 +87,9 @@
           </div>
         </div>
         <div class="topbar-right">
-          <label for="brandSelector" class="sr-only" style="position:absolute;width:1px;height:1px;overflow:hidden;">Active Brand</label>
+          <span id="spNetStatus" class="badge badge-emerald" title="Network status">Online</span>
           <select id="brandSelector" class="brand-select" aria-label="Select brand"></select>
-          <input type="search" id="searchInput" class="search-input" placeholder="Search posts..." aria-label="Search posts" />
+          <input type="search" id="searchInput" class="search-input" placeholder="Search posts / media..." aria-label="Search posts or media" />
         </div>
       </header>
 
@@ -107,6 +112,11 @@
   <div id="spToast" class="toast" role="status" aria-live="polite"></div>
 
   <script src="js/db.js"></script>
+  <script src="js/core.js"></script>
+  <script src="js/analytics-engine.js"></script>
+  <script src="js/assistant.js"></script>
+  <script src="js/backup.js"></script>
+  <script src="js/integrations.js"></script>
   <script src="js/ui.js"></script>
   <script src="js/demo-data.js"></script>
   <script src="js/app.js"></script>
