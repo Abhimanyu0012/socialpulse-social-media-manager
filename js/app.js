@@ -1321,19 +1321,24 @@
     if (!items.length) return `<p class="muted small">No data in range.</p>`;
     const maxV = Math.max(1, ...items.map((x) => Number(x[key]) || 0));
     const w = 380;
-    const h = 110;
+    const h = 114;
     const pts = items.map((x, i) => {
-      const px = items.length === 1 ? w / 2 : 20 + (i / (items.length - 1)) * (w - 40);
-      const py = h - 22 - ((Number(x[key]) || 0) / maxV) * (h - 40);
-      return { px, py, val: x[key], date: x.date };
+      const px = items.length === 1 ? w / 2 : 22 + (i / (items.length - 1)) * (w - 44);
+      const py = h - 24 - ((Number(x[key]) || 0) / maxV) * (h - 42);
+      return { px, py, val: Number(x[key]) || 0, date: x.date };
     });
     const poly = pts.map((p) => `${p.px.toFixed(1)},${p.py.toFixed(1)}`).join(" ");
     return `
-      <svg viewBox="0 0 ${w} ${h}" width="100%" role="img" aria-label="${label}">
-        <polyline fill="none" stroke="${color}" stroke-width="2.5" points="${poly}" />
+      <svg viewBox="0 0 ${w} ${h}" width="100%" role="img" aria-label="${UI.esc(label)}">
+        <line x1="16" y1="${h - 24}" x2="${w - 16}" y2="${h - 24}" stroke="currentColor" stroke-opacity="0.12" />
+        <line x1="16" y1="${(h - 24) / 2 + 8}" x2="${w - 16}" y2="${(h - 24) / 2 + 8}" stroke="currentColor" stroke-opacity="0.08" stroke-dasharray="3 3" />
+        <polyline fill="none" stroke="${color}" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" points="${poly}" />
         ${pts.map((p) => `
-          <circle cx="${p.px}" cy="${p.py}" r="4" fill="${color}" />
-          <text x="${p.px}" y="${h - 4}" text-anchor="middle" fill="#94a3b8" font-size="9.5" font-family="JetBrains Mono, monospace">${(p.date || "").slice(5)}</text>
+          <g>
+            <title>${UI.esc(p.date || "")}: ${p.val.toLocaleString("en-IN")}</title>
+            <circle cx="${p.px}" cy="${p.py}" r="4.5" fill="${color}" />
+          </g>
+          <text x="${p.px}" y="${h - 6}" text-anchor="middle" fill="#71717A" font-size="9.5" font-family="Inter, sans-serif">${UI.esc((p.date || "").slice(5))}</text>
         `).join("")}
       </svg>
     `;
@@ -1348,10 +1353,13 @@
           const y = 18 + i * 30;
           const bw = Math.max(6, (g.engagement / maxE) * 180);
           return `
-            <text x="4" y="${y + 4}" fill="currentColor" font-size="11">${g.label.slice(0, 18)}</text>
-            <rect x="145" y="${y - 7}" width="180" height="13" rx="4" fill="rgba(148,163,184,0.14)" />
-            <rect x="145" y="${y - 7}" width="${bw}" height="13" rx="4" fill="${color}" />
-            <text x="332" y="${y + 4}" fill="${color}" font-size="11" font-family="JetBrains Mono, monospace">${g.engagement} (${g.erByReach.toFixed(1)}%)</text>
+            <g>
+              <title>${UI.esc(g.label)}: ${g.engagement.toLocaleString("en-IN")} eng (${g.erByReach.toFixed(2)}% ER)</title>
+              <text x="4" y="${y + 4}" fill="currentColor" font-size="11" font-family="Inter, sans-serif">${UI.esc(g.label.slice(0, 18))}</text>
+              <rect x="145" y="${y - 7}" width="180" height="13" rx="4" fill="rgba(113,113,122,0.14)" />
+              <rect x="145" y="${y - 7}" width="${bw}" height="13" rx="4" fill="${color}" />
+              <text x="332" y="${y + 4}" fill="${color}" font-size="11" font-family="Inter, sans-serif" font-weight="600">${g.engagement} (${g.erByReach.toFixed(1)}%)</text>
+            </g>
           `;
         }).join("")}
       </svg>
