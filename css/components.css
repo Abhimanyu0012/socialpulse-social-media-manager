@@ -251,9 +251,19 @@ tbody tr:last-child td { border-bottom: none; }
 .tag-chip:hover { border-color: var(--amber-border); }
 .tag-chip.dup { opacity: 0.6; border-style: dashed; }
 
+/* V0.6 Agency Kanban & Client Profile Tabs */
+.kanban-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; align-items: start; }
+.kanban-col { background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--radius); padding: 12px; display: flex; flex-direction: column; gap: 10px; min-height: 220px; }
+.kanban-col-head { display: flex; justify-content: space-between; align-items: center; font-size: 12.5px; font-weight: 700; padding-bottom: 8px; border-bottom: 1px solid var(--border); }
+.kanban-card { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 10px; display: flex; flex-direction: column; gap: 6px; box-shadow: var(--shadow); }
+.tab-row { display: flex; gap: 6px; flex-wrap: wrap; border-bottom: 1px solid var(--border); padding-bottom: 10px; margin-bottom: 16px; }
+@media (max-width: 1024px) {
+  .kanban-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
 @media (max-width: 600px) {
   .score-row { grid-template-columns: 110px 1fr 42px; font-size: 11.5px; }
   .heatmap-grid { grid-template-columns: 40px repeat(4, minmax(0, 1fr)); font-size: 10px; }
+  .kanban-grid { grid-template-columns: 1fr; }
 }
 
 @media (max-width: 1024px) {

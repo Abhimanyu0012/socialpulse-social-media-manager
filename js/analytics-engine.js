@@ -472,6 +472,104 @@
     };
   }
 
+  function shiftDate(dateStr, deltaDays) {
+    const m = String(dateStr || "").match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    if (!m) return "";
+    const d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]) + deltaDays);
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  }
+
+  function buildAdvancedReport({
+    reportType = "Monthly Social Media Report",
+    client = null,
+    brands = [],
+    posts = [],
+    campaigns = [],
+    analyticsRows = [],
+    dateFrom = "",
+    dateTo = ""
+  } = {}) {
+    const brandIds = new Set((brands || []).map((b) => b.id));
+    const inPeriod = (analyticsRows || []).filter((r) => {
+      if (brandIds.size > 0 && !brandIds.has(r.brandId)) return false;
+      if (dateFrom && r.date < dateFrom) return false;
+      if (dateTo && r.date > dateTo) return false;
+      return true;
+    });
+
+    const dash = computeAnalyticsDashboard(inPeriod, posts.filter((p) => brandIds.size === 0 || brandIds.has(p.brandId)), campaigns.filter((c) => brandIds.size === 0 || brandIds.has(c.brandId)), { dateFrom, dateTo });
+    const totalClicks = inPeriod.reduce((s, r) => s + n(r.linkClicks), 0);
+
+    const postPerf = [...inPeriod].map((r) => {
+      const reach = n(r.reach);
+      const eng = calcEngagement(r);
+      return {
+        title: r.postTitle || r.format || r.date,
+        platform: r.platform || "Instagram Reels",
+        date: r.date,
+        reach,
+        engagement: eng,
+        erByReach: calcErByReach(eng, reach),
+        clicks: n(r.linkClicks)
+      };
+    });
+    const topPosts = [...postPerf].sort((a, b) => b.engagement - a.engagement).slice(0, 5);
+    const underperformingPosts = [...postPerf].sort((a, b) => a.erByReach - b.erByReach || a.engagement - b.engagement).slice(0, 5);
+
+    // Previous-period comparison when dateFrom & dateTo are provided
+    let previousPeriod = null;
+    if (dateFrom && dateTo && dateFrom <= dateTo) {
+      const d1 = new Date(dateFrom);
+      const d2 = new Date(dateTo);
+      const spanDays = Math.max(1, Math.round((d2 - d1) / 86400000) + 1);
+      const prevTo = shiftDate(dateFrom, -1);
+      const prevFrom = shiftDate(prevTo, -(spanDays - 1));
+      const prevRows = (analyticsRows || []).filter((r) => {
+        if (brandIds.size > 0 && !brandIds.has(r.brandId)) return false;
+        return r.date >= prevFrom && r.date <= prevTo;
+      });
+      if (prevRows.length > 0) {
+        const pReach = prevRows.reduce((s, r) => s + n(r.reach), 0);
+        const pEng = prevRows.reduce((s, r) => s + calcEngagement(r), 0);
+        const pEr = calcErByReach(pEng, pReach);
+        previousPeriod = {
+          available: true,
+          range: `${prevFrom} to ${prevTo}`,
+          reachDelta: dash.kpis.totalReach - pReach,
+          engagementDelta: dash.kpis.totalEngagement - pEng,
+          erDelta: dash.kpis.avgErByReach - pEr
+        };
+      } else {
+        previousPeriod = { available: false, range: `${prevFrom} to ${prevTo}`, reason: "No analytics records in preceding period." };
+      }
+    }
+
+    const missingMetrics = [];
+    if (inPeriod.length === 0) missingMetrics.push("No analytics records found in selected scope/period.");
+    if (inPeriod.length > 0 && dash.kpis.totalImpressions === 0) missingMetrics.push("Impressions missing or 0 across selected rows.");
+    if (inPeriod.length > 0 && totalClicks === 0) missingMetrics.push("Link clicks missing or 0 across selected rows.");
+    if (inPeriod.length > 0 && dash.kpis.latestFollowers === 0) missingMetrics.push("Follower count missing across selected rows.");
+
+    return {
+      reportType,
+      clientName: client?.name || "All / Standalone",
+      brandNames: (brands || []).map((b) => b.name),
+      period: dateFrom || dateTo ? `${dateFrom || "Start"} to ${dateTo || "Present"}` : "All Recorded Dates",
+      isDemo: Boolean(client?.isDemo || (brands || []).some((b) => b.isDemo)),
+      kpis: {
+        ...dash.kpis,
+        totalClicks
+      },
+      topPosts,
+      underperformingPosts,
+      campaignComparison: dash.campaignComparison,
+      trends: dash.trends,
+      previousPeriod,
+      missingMetrics,
+      rawRows: inPeriod
+    };
+  }
+
   return {
     WEEKDAYS,
     TIME_WINDOWS,
@@ -484,6 +582,7 @@
     parseAnalyticsCsv,
     buildReportModel,
     exportAnalyticsCsv,
-    analyzeBestTimeToPost
+    analyzeBestTimeToPost,
+    buildAdvancedReport
   };
 });

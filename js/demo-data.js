@@ -10,8 +10,41 @@
   async function seedDemoData(db) {
     await db.clearAll();
 
+    const cl1 = await db.repos.clients.create({
+      id: "client_kora_demo",
+      name: "Kora Botanics Pvt Ltd (Demo)",
+      contactName: "Ananya Nair",
+      contactEmail: "ananya@korabotanics.example.in",
+      contactPhone: "+91 98765 00001",
+      industry: "D2C Skincare · India",
+      description: "Clean active skincare D2C brand focused on acne-prone and humid-climate routines.",
+      audience: "Urban Indian Gen-Z & Millennials (20–34)",
+      objectives: "Increase Reels saves, routine education, and product page click-throughs.",
+      notes: "Monthly retainer demo client · Prefers clinical proof hooks.",
+      startDate: "2026-10-01",
+      status: "Active",
+      isDemo: true
+    });
+
+    const cl2 = await db.repos.clients.create({
+      id: "client_veloce_demo",
+      name: "Veloce Coffee Roasters (Demo)",
+      contactName: "Rohan Menon",
+      contactEmail: "rohan@velocecoffee.example.in",
+      contactPhone: "+91 98765 00002",
+      industry: "Specialty Coffee & Cafe",
+      description: "Single-origin Chikmagalur specialty coffee roastery and subscription brand.",
+      audience: "Home brewers and remote professionals",
+      objectives: "Subscription launches and brew-guide engagement.",
+      notes: "Bi-weekly content batching demo client.",
+      startDate: "2026-11-01",
+      status: "Active",
+      isDemo: true
+    });
+
     const kora = await db.repos.brands.create({
       id: "brand_kora_demo",
+      clientId: cl1.id,
       name: "Kora Botanics (Demo)",
       handle: "@korabotanics.demo",
       website: "https://korabotanics.example.in",
@@ -29,6 +62,7 @@
 
     const veloce = await db.repos.brands.create({
       id: "brand_veloce_demo",
+      clientId: cl2.id,
       name: "Veloce Coffee Roasters (Demo)",
       handle: "@velocecoffee.demo",
       website: "https://velocecoffee.example.in",
@@ -158,6 +192,56 @@
     await db.repos.activityLogs.create({ brandId: kora.id, action: "Seeded Kora Botanics demo workspace", actor: "System (Demo)", isDemo: true });
     await db.repos.activityLogs.create({ brandId: veloce.id, action: "Seeded Veloce Coffee demo workspace", actor: "System (Demo)", isDemo: true });
     await db.repos.activityLogs.create({ brandId: kora.id, action: `Queued "${p1.title}" (Internal planning status: Scheduled)`, actor: "Abhimanyu (Demo)", isDemo: true });
+
+    await db.repos.tasks.create({
+      id: "task_demo_1",
+      clientId: cl1.id,
+      brandId: kora.id,
+      campaignId: c1.id,
+      postId: p2.id,
+      title: "Finalize Slide 3 sunscreen proof citation (Demo)",
+      priority: "High",
+      dueDate: "2026-12-29",
+      status: "In Progress",
+      notes: "Attach dermatologist reference before client approval.",
+      completedAt: "",
+      isDemo: true
+    });
+    await db.repos.tasks.create({
+      id: "task_demo_2",
+      clientId: cl2.id,
+      brandId: veloce.id,
+      campaignId: c2.id,
+      title: "Shoot V60 pour-over B-roll clips (Demo)",
+      priority: "Medium",
+      dueDate: "2026-12-31",
+      status: "To Do",
+      notes: "Show 93°C kettle pour and bloom timer.",
+      completedAt: "",
+      isDemo: true
+    });
+    await db.repos.tasks.create({
+      id: "task_demo_3",
+      clientId: cl1.id,
+      brandId: kora.id,
+      campaignId: c1.id,
+      title: "Export December monthly client report (Demo)",
+      priority: "Low",
+      dueDate: "2026-12-27",
+      status: "To Do",
+      notes: "Overdue sample task to verify deadline tracking.",
+      completedAt: "",
+      isDemo: true
+    });
+
+    await db.repos.recommendations.create({
+      id: "rec_demo_1",
+      recKey: `rec_time_${kora.id}`,
+      brandId: kora.id,
+      title: "Log posting times for Best-Time intelligence",
+      status: "New",
+      isDemo: true
+    });
   }
 
   return { seedDemoData };

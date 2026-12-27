@@ -8,10 +8,14 @@
   const Backup = window.SocialPulseBackup;
   const Integrations = window.SocialPulseIntegrations;
   const Intel = window.SocialPulseIntelligence;
+  const Agency = window.SocialPulseAgency;
   const UI = window.SocialPulseUI;
   const Demo = window.SocialPulseDemo;
 
   const ROUTES = {
+    agency: { title: "Agency Overview", sub: "Multi-client portfolio KPIs, deadlines & performance" },
+    clients: { title: "Client Management", sub: "Client profiles, brand portfolios & retainers" },
+    tasks: { title: "Agency Tasks & Deadlines", sub: "List & Kanban task tracking linked to clients and brands" },
     dashboard: { title: "Dashboard", sub: "Workspace overview & recent activity" },
     brands: { title: "Brand Workspaces", sub: "Create, edit & isolate multi-brand identities" },
     composer: { title: "Content Studio", sub: "Multi-version captions, media & status planning" },
@@ -20,6 +24,8 @@
     media: { title: "Media Library", sub: "IndexedDB asset vault with tags, folders & previews" },
     campaigns: { title: "Campaign Manager", sub: "Objectives, budgets, themes & planned vs. actual performance" },
     analytics: { title: "Analytics & Reporting", sub: "Verified KPI definitions, manual entry, CSV import & branded PDF/CSV reports" },
+    reports: { title: "Agency Reports", sub: "Client, brand, monthly, campaign & content reports with PDF/CSV export" },
+    intelligence: { title: "Marketing Intelligence", sub: "Evidence-backed optimization recommendations" },
     hashtags: { title: "Hashtag Studio", sub: "Reusable niche & platform hashtag collections (no invented popularity)" },
     competitors: { title: "Competitor Tracker", sub: "Manual observation log & historical SVG comparison" },
     approvals: { title: "Approvals & Activity History", sub: "Local single-user review queue, comments & audit trail" },
@@ -28,8 +34,28 @@
   };
 
   let db = null;
+  let activeClientId = localStorage.getItem("socialpulse_active_client") || "all";
   let activeBrandId = localStorage.getItem("socialpulse_active_brand") || "";
   let searchQuery = "";
+
+  // V0.6 Agency UI state
+  let editingClientId = null;
+  let viewingClientId = null;
+  let clientProfileTab = "overview";
+  let clientFilterStatus = "all";
+  let clientSortBy = "name";
+  let agencyFilterClient = "all";
+  let agencyFilterBrand = "all";
+  let agencyDateFrom = "";
+  let agencyDateTo = "";
+  let editingTaskId = null;
+  let taskViewMode = "list";
+  let repType = "Monthly Social Media Report";
+  let repClientId = "all";
+  let repBrandId = "all";
+  let repFrom = "";
+  let repTo = "";
+  let intelFilterBrand = "all";
 
   // Editor & Calendar local state
   let editingBrandId = null;
@@ -58,7 +84,7 @@
   const $ = (id) => document.getElementById(id);
 
   function getRoute() {
-    const raw = (location.hash || "#/dashboard").replace(/^#\/?/, "").split("?")[0].trim().toLowerCase();
+    const raw = (location.hash || "#/dashboard").replace(/^#\/?/, "").split("?")[0].split("/")[0].trim().toLowerCase();
     return ROUTES[raw] ? raw : "dashboard";
   }
 
@@ -79,7 +105,23 @@
   }
 
   async function renderBrandSelector() {
-    const brands = await db.repos.brands.list();
+    const clients = db.repos.clients ? await db.repos.clients.list() : [];
+    const allBrands = await db.repos.brands.list();
+    const cSel = $("clientSelector");
+    if (cSel) {
+      if (activeClientId !== "all" && !clients.some((c) => c.id === activeClientId)) {
+        activeClientId = "all";
+        localStorage.setItem("socialpulse_active_client", "all");
+      }
+      cSel.innerHTML = `<option value="all">All Clients (${clients.length})</option>` +
+        clients.map((c) => `<option value="${UI.esc(c.id)}">${UI.esc(c.name)}</option>`).join("");
+      cSel.value = activeClientId;
+    }
+
+    const scopedBrands = activeClientId !== "all" && Agency
+      ? Agency.getBrandsForClient(allBrands, activeClientId)
+      : allBrands;
+    const brands = scopedBrands.length ? scopedBrands : allBrands;
     const sel = $("brandSelector");
     if (!brands.length) {
       sel.innerHTML = `<option value="">No brands</option>`;
@@ -92,7 +134,7 @@
     }
     sel.innerHTML = brands.map((b) => `<option value="${UI.esc(b.id)}">${UI.esc(b.name)}</option>`).join("");
     sel.value = activeBrandId;
-    return brands;
+    return allBrands;
   }
 
   // --- DASHBOARD ---
@@ -185,8 +227,9 @@
   // --- 1. BRAND WORKSPACES ---
   async function renderBrands() {
     const brands = await db.repos.brands.list();
+    const clients = db.repos.clients ? await db.repos.clients.list() : [];
     const editing = editingBrandId ? brands.find((b) => b.id === editingBrandId) : null;
-    const platOpts = ["Instagram Reels", "Instagram Carousel", "LinkedIn", "YouTube Shorts", "X / Twitter"];
+    const platOpts = ["Instagram Reels", "Instagram Carousel", "Facebook", "LinkedIn", "YouTube Shorts", "X / Twitter"];
     const selPlats = editing?.platforms || ["Instagram Reels"];
 
     $("appContent").innerHTML = `
@@ -197,10 +240,17 @@
             ${editing ? `<button type="button" id="btnCancelBrandEdit" class="btn btn-secondary btn-xs">New Brand</button>` : ""}
           </div>
           <form id="brandForm" class="form-grid">
-            <div class="field"><label for="brName">Brand Name *</label><input type="text" id="brName" required value="${editing?.name || ""}" placeholder="e.g. PureForm Labs" /></div>
-            <div class="field"><label for="brHandle">Social Handle</label><input type="text" id="brHandle" value="${editing?.handle || ""}" placeholder="@pureform.in" /></div>
-            <div class="field"><label for="brWebsite">Website URL</label><input type="url" id="brWebsite" value="${editing?.website || ""}" placeholder="https://example.in" /></div>
-            <div class="field"><label for="brIndustry">Industry / Niche</label><input type="text" id="brIndustry" value="${editing?.industry || ""}" placeholder="D2C Skincare" /></div>
+            <div class="field"><label for="brName">Brand Name *</label><input type="text" id="brName" required value="${UI.esc(editing?.name || "")}" placeholder="e.g. PureForm Labs" /></div>
+            <div class="field">
+              <label for="brClient">Client Account (Optional)</label>
+              <select id="brClient">
+                <option value="">Standalone Brand</option>
+                ${clients.map((c) => `<option value="${UI.esc(c.id)}" ${editing?.clientId === c.id ? "selected" : ""}>${UI.esc(c.name)}</option>`).join("")}
+              </select>
+            </div>
+            <div class="field"><label for="brHandle">Social Handle</label><input type="text" id="brHandle" value="${UI.esc(editing?.handle || "")}" placeholder="@pureform.in" /></div>
+            <div class="field"><label for="brWebsite">Website URL</label><input type="url" id="brWebsite" value="${UI.esc(editing?.website || "")}" placeholder="https://example.in" /></div>
+            <div class="field full"><label for="brIndustry">Industry / Niche</label><input type="text" id="brIndustry" value="${UI.esc(editing?.industry || "")}" placeholder="D2C Skincare" /></div>
             <div class="field full"><label for="brAudience">Target Audience</label><input type="text" id="brAudience" value="${editing?.audience || ""}" placeholder="Urban Indian shoppers 20-35..." /></div>
             <div class="field full"><label for="brVoice">Brand Voice &amp; Tone</label><input type="text" id="brVoice" value="${editing?.voice || ""}" placeholder="Direct, clinical, proof-led..." /></div>
             <div class="field full"><label for="brPillars">Content Pillars (comma-separated)</label><input type="text" id="brPillars" value="${(editing?.pillars || []).join(", ")}" placeholder="Education, Routines, Social Proof" /></div>
@@ -259,6 +309,7 @@
       }
       const platforms = Array.from(document.querySelectorAll('input[name="brPlats"]:checked')).map((el) => el.value);
       const payload = {
+        clientId: $("brClient")?.value || "",
         name: $("brName").value.trim(),
         handle: $("brHandle").value.trim(),
         website: $("brWebsite").value.trim(),
@@ -2071,6 +2122,672 @@
     $("btnResetDemo").addEventListener("click", handleResetDemo);
   }
 
+  // --- V0.6: 13. AGENCY DASHBOARD ---
+  async function renderAgencyDashboard() {
+    const [clients, brands, campaigns, posts, analytics, tasks, activityLogs] = await Promise.all([
+      db.repos.clients.list(),
+      db.repos.brands.list(),
+      db.repos.campaigns.list(),
+      db.repos.posts.list(),
+      db.repos.analytics.list(),
+      db.repos.tasks.list(),
+      db.repos.activityLogs.list()
+    ]);
+
+    const data = Agency.computeAgencyDashboard(
+      { clients, brands, campaigns, posts, analytics, tasks, activityLogs },
+      { clientId: agencyFilterClient, brandId: agencyFilterBrand, dateFrom: agencyDateFrom, dateTo: agencyDateTo }
+    );
+    const k = data.kpis;
+
+    $("appContent").innerHTML = `
+      <div class="card mb-12" style="margin-bottom:16px;">
+        <div style="display:flex; justify-content:space-between; align-items:flex-end; gap:10px; flex-wrap:wrap;">
+          <div style="display:flex; gap:10px; flex-wrap:wrap;">
+            <div class="field"><label>Client</label><select id="agClient" style="width:185px;"><option value="all">All Clients</option>${clients.map((c) => `<option value="${UI.esc(c.id)}" ${agencyFilterClient === c.id ? "selected" : ""}>${UI.esc(c.name)}</option>`).join("")}</select></div>
+            <div class="field"><label>Brand</label><select id="agBrand" style="width:185px;"><option value="all">All Brands</option>${brands.map((b) => `<option value="${UI.esc(b.id)}" ${agencyFilterBrand === b.id ? "selected" : ""}>${UI.esc(b.name)}</option>`).join("")}</select></div>
+            <div class="field"><label>From</label><input type="date" id="agFrom" value="${UI.esc(agencyDateFrom)}" style="width:140px;" /></div>
+            <div class="field"><label>To</label><input type="date" id="agTo" value="${UI.esc(agencyDateTo)}" style="width:140px;" /></div>
+          </div>
+          <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+            <span class="badge ${data.dataMix.userBrands > 0 ? "badge-emerald" : "badge-amber"}">${data.dataMix.userBrands} User · ${data.dataMix.demoBrands} Demo Brand(s)</span>
+            <a href="#/clients" class="btn btn-primary btn-xs">+ Manage Clients</a>
+          </div>
+        </div>
+      </div>
+
+      <div class="grid-3" style="margin-bottom:16px;">
+        <div class="kpi-card"><span class="kpi-label">Total Clients</span><span class="kpi-val">${k.totalClients}</span><span class="kpi-sub">${k.activeBrands} active brand(s)</span></div>
+        <div class="kpi-card"><span class="kpi-label">Total Campaigns</span><span class="kpi-val">${k.totalCampaigns}</span><span class="kpi-sub">${k.openTasks} open task(s)</span></div>
+        <div class="kpi-card"><span class="kpi-label">Scheduled / Pending Appr.</span><span class="kpi-val">${k.scheduledPosts} / ${k.pendingApprovals}</span><span class="kpi-sub">Internal planning queue</span></div>
+      </div>
+      <div class="grid-3" style="margin-bottom:16px;">
+        <div class="kpi-card"><span class="kpi-label">Aggregate Engagement</span><span class="kpi-val">${k.aggregateEngagement.toLocaleString("en-IN")}</span><span class="kpi-sub">Likes+Comm+Shares+Saves</span></div>
+        <div class="kpi-card"><span class="kpi-label">Total Reach</span><span class="kpi-val">${k.totalReach.toLocaleString("en-IN")}</span><span class="kpi-sub">Across scoped records</span></div>
+        <div class="kpi-card"><span class="kpi-label">Avg ER (By Reach)</span><span class="kpi-val">${k.avgErByReach.toFixed(2)}%</span><span class="kpi-sub">Computed from stored rows</span></div>
+      </div>
+
+      <div class="card" style="margin-bottom:16px;">
+        <div class="card-head"><h2 class="card-title">Client Performance Overview</h2><a href="#/reports" class="btn btn-secondary btn-xs">Open Agency Reports →</a></div>
+        ${data.clientPerformance.length === 0
+          ? UI.renderEmptyState({ badge: "No Clients", title: "No client accounts match filter", description: "Create a client in Client Management or clear filters." })
+          : `<div class="table-wrap"><table><thead><tr><th>Client</th><th>Status</th><th>Brands</th><th>Posts (Sched.)</th><th>Pending Appr.</th><th>Reach</th><th>Eng.</th><th>ER%</th><th></th></tr></thead><tbody>
+              ${data.clientPerformance.map((c) => `
+                <tr>
+                  <td><strong>${UI.esc(c.clientName)}</strong> ${c.isDemo ? `<span class="badge badge-amber">DEMO</span>` : ""}</td>
+                  <td><span class="badge badge-emerald">${UI.esc(c.status)}</span></td>
+                  <td>${c.brandCount}</td>
+                  <td>${c.postCount} (${c.scheduledCount})</td>
+                  <td>${c.pendingApprovals}</td>
+                  <td>${c.reach.toLocaleString("en-IN")}</td>
+                  <td>${c.engagement.toLocaleString("en-IN")}</td>
+                  <td>${c.erByReach.toFixed(2)}%</td>
+                  <td><button type="button" class="btn btn-secondary btn-xs" data-open-client="${UI.esc(c.clientId)}">Profile →</button></td>
+                </tr>
+              `).join("")}
+            </tbody></table></div>`
+        }
+      </div>
+
+      <div class="grid-2">
+        <div class="card">
+          <div class="card-head"><h2 class="card-title">Upcoming Deadlines</h2><a href="#/tasks" class="btn btn-secondary btn-xs">All Tasks →</a></div>
+          ${data.upcomingDeadlines.length === 0
+            ? UI.renderEmptyState({ badge: "Clear", title: "No upcoming deadlines", description: "Tasks and scheduled posts appear here." })
+            : `<div class="table-wrap"><table><thead><tr><th>Item</th><th>Type</th><th>Due Date</th><th>Status</th></tr></thead><tbody>
+                ${data.upcomingDeadlines.map((d) => `<tr><td><strong>${UI.esc(d.title)}</strong></td><td>${UI.esc(d.kind)}</td><td style="font-family:var(--font-mono); font-size:12px;">${UI.esc(d.dueDate)}</td><td><span class="badge badge-amber">${UI.esc(d.status)}</span></td></tr>`).join("")}
+              </tbody></table></div>`
+          }
+        </div>
+        <div class="card">
+          <div class="card-head"><h2 class="card-title">Recent Agency Activity</h2><a href="#/approvals" class="btn btn-secondary btn-xs">Full Logs →</a></div>
+          ${data.recentActivity.length === 0
+            ? UI.renderEmptyState({ badge: "No Logs", title: "No recent activity", description: "Actions across clients and brands appear here." })
+            : `<div class="table-wrap"><table><thead><tr><th>Action</th><th>Actor</th></tr></thead><tbody>
+                ${data.recentActivity.map((l) => `<tr><td>${UI.esc(l.action)}</td><td class="muted">${UI.esc(l.actor || "User")}</td></tr>`).join("")}
+              </tbody></table></div>`
+          }
+        </div>
+      </div>
+    `;
+
+    $("agClient").addEventListener("change", (e) => { agencyFilterClient = e.target.value; renderAgencyDashboard(); });
+    $("agBrand").addEventListener("change", (e) => { agencyFilterBrand = e.target.value; renderAgencyDashboard(); });
+    $("agFrom").addEventListener("change", (e) => { agencyDateFrom = e.target.value; renderAgencyDashboard(); });
+    $("agTo").addEventListener("change", (e) => { agencyDateTo = e.target.value; renderAgencyDashboard(); });
+    document.querySelectorAll("[data-open-client]").forEach((b) => b.addEventListener("click", () => {
+      viewingClientId = b.dataset.openClient;
+      clientProfileTab = "overview";
+      location.hash = `#/clients/${viewingClientId}`;
+    }));
+  }
+
+  // --- V0.6: 14. CLIENT MANAGEMENT & CLIENT PROFILE ---
+  async function renderClients() {
+    const [clients, brands, campaigns, posts, analytics, approvals, logs] = await Promise.all([
+      db.repos.clients.list(),
+      db.repos.brands.list(),
+      db.repos.campaigns.list(),
+      db.repos.posts.list(),
+      db.repos.analytics.list(),
+      db.repos.approvals.list(),
+      db.repos.activityLogs.list()
+    ]);
+
+    const hashMatch = (location.hash || "").match(/^#\/clients\/([^/?]+)/);
+    if (hashMatch && clients.some((c) => c.id === hashMatch[1])) {
+      viewingClientId = hashMatch[1];
+    } else if (!hashMatch) {
+      viewingClientId = null;
+    }
+
+    if (viewingClientId) {
+      const client = clients.find((c) => c.id === viewingClientId);
+      if (!client) { viewingClientId = null; location.hash = "#/clients"; return; }
+      const cBrands = Agency.getBrandsForClient(brands, client.id);
+      const bIds = new Set(cBrands.map((b) => b.id));
+      const cCampaigns = campaigns.filter((c) => bIds.has(c.brandId));
+      const cPosts = posts.filter((p) => bIds.has(p.brandId));
+      const cAn = analytics.filter((a) => bIds.has(a.brandId));
+      const cLogs = logs.filter((l) => bIds.has(l.brandId)).reverse();
+      const cReach = cAn.reduce((s, r) => s + (Number(r.reach) || 0), 0);
+      const cEng = cAn.reduce((s, r) => s + Analytics.calcEngagement(r), 0);
+
+      const tabs = [
+        { key: "overview", label: "Overview" },
+        { key: "brands", label: `Brands (${cBrands.length})` },
+        { key: "campaigns", label: `Campaigns (${cCampaigns.length})` },
+        { key: "calendar", label: `Calendar (${cPosts.length})` },
+        { key: "analytics", label: `Analytics (${cAn.length})` },
+        { key: "reports", label: "Reports" },
+        { key: "approvals", label: `Approvals (${cPosts.filter((p) => p.status === "In Review" || p.status === "Changes Requested").length})` },
+        { key: "logs", label: `Activity (${cLogs.length})` }
+      ];
+
+      let tabBody = "";
+      if (clientProfileTab === "overview") {
+        tabBody = `
+          <div class="grid-2">
+            <div class="card">
+              <h3 class="card-title">Client Brief &amp; Contact</h3>
+              <div class="muted small mt-8"><strong>Contact:</strong> ${UI.esc(client.contactName || "—")} · ${UI.esc(client.contactEmail || "—")} · ${UI.esc(client.contactPhone || "—")}</div>
+              <div class="muted small mt-8"><strong>Industry:</strong> ${UI.esc(client.industry || "—")} · <strong>Start Date:</strong> ${UI.esc(client.startDate || "—")}</div>
+              <div class="muted small mt-8"><strong>Description:</strong> ${UI.esc(client.description || "—")}</div>
+              <div class="muted small mt-8"><strong>Target Audience:</strong> ${UI.esc(client.audience || "—")}</div>
+              <div class="muted small mt-8"><strong>Objectives:</strong> ${UI.esc(client.objectives || "—")}</div>
+              <div class="muted small mt-8"><strong>Notes:</strong> ${UI.esc(client.notes || "—")}</div>
+            </div>
+            <div class="card">
+              <h3 class="card-title">Account Summary</h3>
+              <div class="grid-2 mt-8">
+                <div class="kpi-card"><span class="kpi-label">Brands</span><span class="kpi-val">${cBrands.length}</span></div>
+                <div class="kpi-card"><span class="kpi-label">Posts</span><span class="kpi-val">${cPosts.length}</span></div>
+                <div class="kpi-card"><span class="kpi-label">Total Reach</span><span class="kpi-val">${cReach.toLocaleString("en-IN")}</span></div>
+                <div class="kpi-card"><span class="kpi-label">Total Eng.</span><span class="kpi-val">${cEng.toLocaleString("en-IN")}</span></div>
+              </div>
+            </div>
+          </div>
+        `;
+      } else if (clientProfileTab === "brands") {
+        tabBody = `<div class="card"><h3 class="card-title">Associated Brand Workspaces</h3>${cBrands.length === 0 ? UI.renderEmptyState({ badge: "None", title: "No linked brands", description: "Link a brand in Brand Workspaces." }) : `<div class="table-wrap"><table><thead><tr><th>Brand</th><th>Handle</th><th>Industry</th><th>Action</th></tr></thead><tbody>${cBrands.map((b) => `<tr><td><strong>${UI.esc(b.name)}</strong></td><td>${UI.esc(b.handle || "—")}</td><td>${UI.esc(b.industry || "—")}</td><td><button type="button" class="btn btn-secondary btn-xs" data-switch-br="${UI.esc(b.id)}">Open Workspace →</button></td></tr>`).join("")}</tbody></table></div>`}</div>`;
+      } else if (clientProfileTab === "campaigns") {
+        tabBody = `<div class="card"><h3 class="card-title">Client Campaigns</h3>${cCampaigns.length === 0 ? UI.renderEmptyState({ badge: "None", title: "No campaigns", description: "Create a campaign for one of this client's brands." }) : `<div class="table-wrap"><table><thead><tr><th>Campaign</th><th>Objective</th><th>Status</th><th>Budget</th></tr></thead><tbody>${cCampaigns.map((c) => `<tr><td><strong>${UI.esc(c.name)}</strong></td><td>${UI.esc(c.objective || "—")}</td><td>${UI.esc(c.status || "Active")}</td><td>${c.budget ? "₹" + Number(c.budget).toLocaleString("en-IN") : "—"}</td></tr>`).join("")}</tbody></table></div>`}</div>`;
+      } else if (clientProfileTab === "calendar") {
+        tabBody = `<div class="card"><div class="card-head"><h3 class="card-title">Client Content Schedule</h3><a href="#/calendar" class="btn btn-secondary btn-xs">Open Full Calendar →</a></div>${cPosts.length === 0 ? UI.renderEmptyState({ badge: "Empty", title: "No posts scheduled", description: "Plan posts in Content Studio." }) : `<div class="table-wrap"><table><thead><tr><th>Post</th><th>Platform</th><th>Status</th><th>Planned</th></tr></thead><tbody>${cPosts.map((p) => `<tr><td><strong>${UI.esc(p.title)}</strong></td><td>${UI.esc(p.platform)}</td><td><span class="badge ${Core.statusBadgeClass(p.status)}">${UI.esc(p.status)}</span></td><td>${UI.esc(p.scheduledDate || "—")}</td></tr>`).join("")}</tbody></table></div>`}</div>`;
+      } else if (clientProfileTab === "analytics") {
+        tabBody = `<div class="card"><h3 class="card-title">Client Analytics Log</h3>${cAn.length === 0 ? UI.renderEmptyState({ badge: "Empty", title: "No analytics records", description: "Log or import analytics in Analytics." }) : `<div class="table-wrap"><table><thead><tr><th>Date</th><th>Platform</th><th>Post</th><th>Reach</th><th>Eng.</th></tr></thead><tbody>${cAn.map((a) => `<tr><td>${UI.esc(a.date)}</td><td>${UI.esc(a.platform)}</td><td>${UI.esc(a.postTitle || a.format || "—")}</td><td>${(Number(a.reach) || 0).toLocaleString("en-IN")}</td><td>${Analytics.calcEngagement(a)}</td></tr>`).join("")}</tbody></table></div>`}</div>`;
+      } else if (clientProfileTab === "reports") {
+        const rep = Analytics.buildAdvancedReport({ reportType: "Client Performance Report", client, brands: cBrands, posts: cPosts, campaigns: cCampaigns, analyticsRows: cAn });
+        tabBody = `<div class="card"><div class="card-head"><h3 class="card-title">${UI.esc(rep.reportType)}</h3><a href="#/reports" class="btn btn-primary btn-xs">Customize &amp; Export PDF/CSV →</a></div><div class="muted small">Reach: <strong>${rep.kpis.totalReach.toLocaleString("en-IN")}</strong> · Engagement: <strong>${rep.kpis.totalEngagement.toLocaleString("en-IN")}</strong> · Avg ER: <strong>${rep.kpis.avgErByReach.toFixed(2)}%</strong> · Clicks: <strong>${rep.kpis.totalClicks}</strong></div></div>`;
+      } else if (clientProfileTab === "approvals") {
+        const pending = cPosts.filter((p) => p.status === "In Review" || p.status === "Changes Requested");
+        tabBody = `<div class="card"><div class="card-head"><h3 class="card-title">Pending Client Approvals</h3><a href="#/approvals" class="btn btn-secondary btn-xs">Open Review Queue →</a></div>${pending.length === 0 ? UI.renderEmptyState({ badge: "Clear", title: "No pending approvals", description: "All client posts are approved or in draft." }) : `<div class="table-wrap"><table><thead><tr><th>Post</th><th>Platform</th><th>Status</th></tr></thead><tbody>${pending.map((p) => `<tr><td><strong>${UI.esc(p.title)}</strong></td><td>${UI.esc(p.platform)}</td><td><span class="badge ${Core.statusBadgeClass(p.status)}">${UI.esc(p.status)}</span></td></tr>`).join("")}</tbody></table></div>`}</div>`;
+      } else {
+        tabBody = `<div class="card"><h3 class="card-title">Client Activity History</h3>${cLogs.length === 0 ? UI.renderEmptyState({ badge: "Empty", title: "No activity logs", description: "Actions on linked brands appear here." }) : `<div class="table-wrap"><table><thead><tr><th>Action</th><th>Actor</th><th>Time</th></tr></thead><tbody>${cLogs.map((l) => `<tr><td>${UI.esc(l.action)}</td><td>${UI.esc(l.actor || "User")}</td><td class="muted small">${UI.esc((l.timestamp || l.createdAt || "").slice(0, 16).replace("T", " "))}</td></tr>`).join("")}</tbody></table></div>`}</div>`;
+      }
+
+      $("appContent").innerHTML = `
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; margin-bottom:14px;">
+          <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
+            <button type="button" id="btnBackClients" class="btn btn-secondary btn-xs">← All Clients</button>
+            <h2 style="margin:0; font-size:18px;">${UI.esc(client.name)}</h2>
+            <span class="badge badge-emerald">${UI.esc(client.status || "Active")}</span>
+            ${client.isDemo ? `<span class="badge badge-amber">DEMO</span>` : ""}
+          </div>
+          <button type="button" id="btnEditThisClient" class="btn btn-secondary btn-xs">Edit Client</button>
+        </div>
+        <div class="tab-row">
+          ${tabs.map((t) => `<button type="button" class="btn btn-xs ${clientProfileTab === t.key ? "btn-primary" : "btn-secondary"}" data-cp-tab="${t.key}">${UI.esc(t.label)}</button>`).join("")}
+        </div>
+        ${tabBody}
+      `;
+
+      $("btnBackClients").addEventListener("click", () => { viewingClientId = null; location.hash = "#/clients"; });
+      $("btnEditThisClient").addEventListener("click", () => { editingClientId = client.id; viewingClientId = null; location.hash = "#/clients"; });
+      document.querySelectorAll("[data-cp-tab]").forEach((b) => b.addEventListener("click", () => { clientProfileTab = b.dataset.cpTab; renderClients(); }));
+      document.querySelectorAll("[data-switch-br]").forEach((b) => b.addEventListener("click", async () => {
+        activeBrandId = b.dataset.switchBr;
+        localStorage.setItem("socialpulse_active_brand", activeBrandId);
+        await renderBrandSelector();
+        location.hash = "#/dashboard";
+      }));
+      return;
+    }
+
+    const editing = editingClientId ? clients.find((c) => c.id === editingClientId) : null;
+    const filteredClients = Agency.filterClients(clients, { query: searchQuery, status: clientFilterStatus, sort: clientSortBy });
+
+    $("appContent").innerHTML = `
+      <div class="grid-2">
+        <div class="card">
+          <div class="card-head">
+            <h2 class="card-title">${editing ? "Edit Client" : "Create Client Account"}</h2>
+            ${editing ? `<button type="button" id="btnCancelClientEdit" class="btn btn-secondary btn-xs">New Client</button>` : ""}
+          </div>
+          <form id="clientForm" class="form-grid">
+            <div class="field full"><label for="clName">Client / Business Name *</label><input type="text" id="clName" required value="${UI.esc(editing?.name || "")}" placeholder="e.g. Aura Wellness Pvt Ltd" /></div>
+            <div class="field"><label for="clContact">Contact Person</label><input type="text" id="clContact" value="${UI.esc(editing?.contactName || "")}" placeholder="Riya Sharma" /></div>
+            <div class="field"><label for="clEmail">Contact Email</label><input type="text" id="clEmail" value="${UI.esc(editing?.contactEmail || "")}" placeholder="riya@aurawellness.in" /></div>
+            <div class="field"><label for="clPhone">Phone</label><input type="text" id="clPhone" value="${UI.esc(editing?.contactPhone || "")}" placeholder="+91 98..." /></div>
+            <div class="field"><label for="clIndustry">Industry / Category</label><input type="text" id="clIndustry" value="${UI.esc(editing?.industry || "")}" placeholder="D2C Skincare" /></div>
+            <div class="field"><label for="clStart">Start Date</label><input type="date" id="clStart" value="${UI.esc(editing?.startDate || "2026-12-28")}" /></div>
+            <div class="field">
+              <label for="clStatus">Status</label>
+              <select id="clStatus">
+                ${Agency.CLIENT_STATUSES.map((st) => `<option value="${st}" ${(editing?.status || "Active") === st ? "selected" : ""}>${st}</option>`).join("")}
+              </select>
+            </div>
+            <div class="field full"><label for="clDesc">Business Description</label><textarea id="clDesc" rows="2">${UI.esc(editing?.description || "")}</textarea></div>
+            <div class="field full"><label for="clAud">Target Audience</label><input type="text" id="clAud" value="${UI.esc(editing?.audience || "")}" /></div>
+            <div class="field full"><label for="clObj">Marketing Objectives</label><input type="text" id="clObj" value="${UI.esc(editing?.objectives || "")}" /></div>
+            <div class="field full"><label for="clNotes">Internal Notes</label><textarea id="clNotes" rows="2">${UI.esc(editing?.notes || "")}</textarea></div>
+            <div class="field full"><button type="submit" class="btn btn-primary btn-sm">${editing ? "Save Client Changes" : "Create Client"}</button></div>
+          </form>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <h2 class="card-title">Clients (${filteredClients.length})</h2>
+            <div style="display:flex; gap:6px; flex-wrap:wrap;">
+              <select id="clFilterStatus" style="width:120px;"><option value="all">All Status</option>${Agency.CLIENT_STATUSES.map((s) => `<option value="${s}" ${clientFilterStatus === s ? "selected" : ""}>${s}</option>`).join("")}</select>
+              <select id="clSortBy" style="width:110px;"><option value="name" ${clientSortBy === "name" ? "selected" : ""}>Sort: Name</option><option value="newest" ${clientSortBy === "newest" ? "selected" : ""}>Sort: Newest</option><option value="status" ${clientSortBy === "status" ? "selected" : ""}>Sort: Status</option></select>
+            </div>
+          </div>
+          ${filteredClients.length === 0
+            ? UI.renderEmptyState({ badge: "Empty", title: "No clients found", description: "Create a client account on the left or reset filters." })
+            : `<div style="display:flex; flex-direction:column; gap:10px;">
+                ${filteredClients.map((cl) => {
+                  const bCount = Agency.getBrandsForClient(brands, cl.id).length;
+                  return `
+                    <div class="card" style="padding:13px; background:var(--surface-2);">
+                      <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px; flex-wrap:wrap;">
+                        <div>
+                          <strong>${UI.esc(cl.name)}</strong>
+                          <span class="badge ${cl.status === "Archived" ? "badge-rose" : "badge-emerald"}">${UI.esc(cl.status || "Active")}</span>
+                          ${cl.isDemo ? `<span class="badge badge-amber">DEMO</span>` : ""}
+                          <div class="muted small">${UI.esc(cl.industry || "General")} · ${bCount} brand(s) · ${UI.esc(cl.contactName || "")}</div>
+                        </div>
+                        <div style="display:flex; gap:5px; flex-wrap:wrap;">
+                          <button type="button" class="btn btn-primary btn-xs" data-view-cl="${UI.esc(cl.id)}">Profile</button>
+                          <button type="button" class="btn btn-secondary btn-xs" data-edit-cl="${UI.esc(cl.id)}">Edit</button>
+                          ${cl.status !== "Archived" ? `<button type="button" class="btn btn-secondary btn-xs" data-arch-cl="${UI.esc(cl.id)}">Archive</button>` : ""}
+                          <button type="button" class="btn btn-danger btn-xs" data-del-cl="${UI.esc(cl.id)}">Delete</button>
+                        </div>
+                      </div>
+                    </div>
+                  `;
+                }).join("")}
+              </div>`
+          }
+        </div>
+      </div>
+    `;
+
+    $("btnCancelClientEdit")?.addEventListener("click", () => { editingClientId = null; renderClients(); });
+    $("clFilterStatus").addEventListener("change", (e) => { clientFilterStatus = e.target.value; renderClients(); });
+    $("clSortBy").addEventListener("change", (e) => { clientSortBy = e.target.value; renderClients(); });
+
+    $("clientForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const payload = {
+        name: $("clName").value.trim(),
+        contactName: $("clContact").value.trim(),
+        contactEmail: $("clEmail").value.trim(),
+        contactPhone: $("clPhone").value.trim(),
+        industry: $("clIndustry").value.trim(),
+        startDate: $("clStart").value,
+        status: $("clStatus").value,
+        description: $("clDesc").value.trim(),
+        audience: $("clAud").value.trim(),
+        objectives: $("clObj").value.trim(),
+        notes: $("clNotes").value.trim(),
+        isDemo: editing ? Boolean(editing.isDemo) : false
+      };
+      if (editing) {
+        await db.repos.clients.update(editing.id, payload);
+        editingClientId = null;
+        UI.toast("Client updated");
+      } else {
+        await db.repos.clients.create(payload);
+        UI.toast("Client created");
+      }
+      await renderBrandSelector();
+      renderClients();
+    });
+
+    document.querySelectorAll("[data-view-cl]").forEach((b) => b.addEventListener("click", () => {
+      viewingClientId = b.dataset.viewCl;
+      clientProfileTab = "overview";
+      location.hash = `#/clients/${viewingClientId}`;
+    }));
+    document.querySelectorAll("[data-edit-cl]").forEach((b) => b.addEventListener("click", () => {
+      editingClientId = b.dataset.editCl;
+      renderClients();
+    }));
+    document.querySelectorAll("[data-arch-cl]").forEach((b) => b.addEventListener("click", async () => {
+      await db.repos.clients.update(b.dataset.archCl, { status: "Archived" });
+      UI.toast("Client archived");
+      renderClients();
+    }));
+    document.querySelectorAll("[data-del-cl]").forEach((b) => b.addEventListener("click", async () => {
+      const ok = await UI.confirmDialog({
+        title: "Delete Client?",
+        message: "Deletes the client record while preserving linked brands as standalone workspaces.",
+        confirmLabel: "Delete Client",
+        danger: true
+      });
+      if (!ok) return;
+      await Agency.detachClientSafely(db, b.dataset.delCl);
+      if (editingClientId === b.dataset.delCl) editingClientId = null;
+      await renderBrandSelector();
+      UI.toast("Client deleted (brands preserved)");
+      renderClients();
+    }));
+  }
+
+  // --- V0.6: 15. ADVANCED REPORTING ---
+  async function renderReports() {
+    const [clients, brands, campaigns, posts, analytics] = await Promise.all([
+      db.repos.clients.list(),
+      db.repos.brands.list(),
+      db.repos.campaigns.list(),
+      db.repos.posts.list(),
+      db.repos.analytics.list()
+    ]);
+
+    const selClient = repClientId !== "all" ? clients.find((c) => c.id === repClientId) || null : null;
+    let scopedBrands = selClient ? Agency.getBrandsForClient(brands, selClient.id) : brands;
+    if (repBrandId !== "all") scopedBrands = scopedBrands.filter((b) => b.id === repBrandId);
+
+    const rep = Analytics.buildAdvancedReport({
+      reportType: repType,
+      client: selClient,
+      brands: scopedBrands,
+      posts,
+      campaigns,
+      analyticsRows: analytics,
+      dateFrom: repFrom,
+      dateTo: repTo
+    });
+
+    const reportTypes = [
+      "Monthly Social Media Report",
+      "Client Performance Report",
+      "Brand Performance Report",
+      "Campaign Report",
+      "Content Performance Report"
+    ];
+
+    $("appContent").innerHTML = `
+      <div class="card no-print" style="margin-bottom:16px;">
+        <div style="display:flex; justify-content:space-between; align-items:flex-end; gap:10px; flex-wrap:wrap;">
+          <div style="display:flex; gap:10px; flex-wrap:wrap;">
+            <div class="field"><label>Report Type</label><select id="rpType" style="width:210px;">${reportTypes.map((t) => `<option value="${UI.esc(t)}" ${repType === t ? "selected" : ""}>${UI.esc(t)}</option>`).join("")}</select></div>
+            <div class="field"><label>Client</label><select id="rpClient" style="width:170px;"><option value="all">All Clients</option>${clients.map((c) => `<option value="${UI.esc(c.id)}" ${repClientId === c.id ? "selected" : ""}>${UI.esc(c.name)}</option>`).join("")}</select></div>
+            <div class="field"><label>Brand</label><select id="rpBrand" style="width:170px;"><option value="all">All Scoped Brands</option>${brands.map((b) => `<option value="${UI.esc(b.id)}" ${repBrandId === b.id ? "selected" : ""}>${UI.esc(b.name)}</option>`).join("")}</select></div>
+            <div class="field"><label>From</label><input type="date" id="rpFrom" value="${UI.esc(repFrom)}" style="width:138px;" /></div>
+            <div class="field"><label>To</label><input type="date" id="rpTo" value="${UI.esc(repTo)}" style="width:138px;" /></div>
+          </div>
+          <div style="display:flex; gap:8px;">
+            <button type="button" id="btnRepCsv" class="btn btn-secondary btn-sm">Export CSV</button>
+            <button type="button" id="btnRepPdf" class="btn btn-primary btn-sm">Export PDF</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="card" style="margin-bottom:16px; border-left:4px solid var(--amber);">
+        <div class="card-head">
+          <div>
+            <h2 class="card-title">${UI.esc(rep.reportType)} — ${UI.esc(rep.clientName)}</h2>
+            <div class="muted small">Period: ${UI.esc(rep.period)} · Brands: ${UI.esc(rep.brandNames.join(", ") || "None")}</div>
+          </div>
+          <span class="badge ${rep.isDemo ? "badge-amber" : "badge-emerald"}">${rep.isDemo ? "INCLUDES DEMO DATA" : "LOCAL DATA"}</span>
+        </div>
+
+        <div class="grid-3">
+          <div class="kpi-card"><span class="kpi-label">Reach / Impressions</span><span class="kpi-val">${rep.kpis.totalReach.toLocaleString("en-IN")}</span><span class="kpi-sub">Impr: ${rep.kpis.totalImpressions.toLocaleString("en-IN")}</span></div>
+          <div class="kpi-card"><span class="kpi-label">Engagement &amp; Rate</span><span class="kpi-val">${rep.kpis.totalEngagement.toLocaleString("en-IN")}</span><span class="kpi-sub">ER by Reach: ${rep.kpis.avgErByReach.toFixed(2)}%</span></div>
+          <div class="kpi-card"><span class="kpi-label">Clicks / Follower Growth</span><span class="kpi-val">${rep.kpis.totalClicks.toLocaleString("en-IN")}</span><span class="kpi-sub">Growth: ${rep.kpis.followerGrowth >= 0 ? "+" : ""}${rep.kpis.followerGrowth}</span></div>
+        </div>
+
+        ${rep.previousPeriod
+          ? `<div class="muted small mt-12"><strong>Previous Period (${UI.esc(rep.previousPeriod.range)}):</strong> ${rep.previousPeriod.available ? `Reach Δ ${rep.previousPeriod.reachDelta >= 0 ? "+" : ""}${rep.previousPeriod.reachDelta.toLocaleString("en-IN")} · Engagement Δ ${rep.previousPeriod.engagementDelta >= 0 ? "+" : ""}${rep.previousPeriod.engagementDelta.toLocaleString("en-IN")} · ER Δ ${rep.previousPeriod.erDelta >= 0 ? "+" : ""}${rep.previousPeriod.erDelta.toFixed(2)}%` : UI.esc(rep.previousPeriod.reason)}</div>`
+          : ""
+        }
+        ${rep.missingMetrics.length ? `<div class="muted small mt-8"><strong>Data Disclosure:</strong> ${UI.esc(rep.missingMetrics.join(" "))}</div>` : ""}
+      </div>
+
+      <div class="grid-2" style="margin-bottom:16px;">
+        <div class="card">
+          <h3 class="card-title">Top-Performing Posts</h3>
+          ${rep.topPosts.length === 0 ? UI.renderEmptyState({ badge: "Empty", title: "No post metrics", description: "Log or import analytics to rank posts." }) : `<div class="table-wrap"><table><thead><tr><th>Post</th><th>Platform</th><th>Reach</th><th>Eng.</th><th>ER%</th></tr></thead><tbody>${rep.topPosts.map((p) => `<tr><td><strong>${UI.esc(p.title)}</strong></td><td>${UI.esc(p.platform)}</td><td>${p.reach.toLocaleString("en-IN")}</td><td>${p.engagement}</td><td>${p.erByReach.toFixed(2)}%</td></tr>`).join("")}</tbody></table></div>`}
+        </div>
+        <div class="card">
+          <h3 class="card-title">Underperforming Posts (Review Hooks / Format)</h3>
+          ${rep.underperformingPosts.length === 0 ? UI.renderEmptyState({ badge: "Empty", title: "No post metrics", description: "Log or import analytics to spot low-ER posts." }) : `<div class="table-wrap"><table><thead><tr><th>Post</th><th>Platform</th><th>Reach</th><th>Eng.</th><th>ER%</th></tr></thead><tbody>${rep.underperformingPosts.map((p) => `<tr><td><strong>${UI.esc(p.title)}</strong></td><td>${UI.esc(p.platform)}</td><td>${p.reach.toLocaleString("en-IN")}</td><td>${p.engagement}</td><td>${p.erByReach.toFixed(2)}%</td></tr>`).join("")}</tbody></table></div>`}
+        </div>
+      </div>
+
+      <div class="grid-2">
+        <div class="card"><h3 class="card-title">Reach Trend</h3>${renderTrendSvg(rep.trends, "reach", "#18181B", "Report reach trend")}</div>
+        <div class="card">
+          <h3 class="card-title">Campaign Comparison</h3>
+          ${rep.campaignComparison.length === 0 ? UI.renderEmptyState({ badge: "Empty", title: "No campaign analytics", description: "Associate analytics entries with campaigns." }) : `<div class="table-wrap"><table><thead><tr><th>Campaign</th><th>Reach</th><th>Eng.</th><th>ER%</th></tr></thead><tbody>${rep.campaignComparison.map((c) => `<tr><td><strong>${UI.esc(c.name)}</strong></td><td>${c.reach.toLocaleString("en-IN")}</td><td>${c.engagement}</td><td>${c.erByReach.toFixed(2)}%</td></tr>`).join("")}</tbody></table></div>`}
+        </div>
+      </div>
+    `;
+
+    $("rpType").addEventListener("change", (e) => { repType = e.target.value; renderReports(); });
+    $("rpClient").addEventListener("change", (e) => { repClientId = e.target.value; renderReports(); });
+    $("rpBrand").addEventListener("change", (e) => { repBrandId = e.target.value; renderReports(); });
+    $("rpFrom").addEventListener("change", (e) => { repFrom = e.target.value; renderReports(); });
+    $("rpTo").addEventListener("change", (e) => { repTo = e.target.value; renderReports(); });
+    $("btnRepPdf").addEventListener("click", () => window.print());
+    $("btnRepCsv").addEventListener("click", () => {
+      const csv = Analytics.exportAnalyticsCsv(rep.rawRows);
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
+      a.download = `socialpulse-report-${new Date().toISOString().slice(0, 10)}.csv`;
+      a.click();
+      UI.toast("Exported report CSV");
+    });
+  }
+
+  // --- V0.6: 16. MARKETING INTELLIGENCE ---
+  async function renderIntelligence() {
+    const [clients, brands, posts, campaigns, analytics, savedRecs] = await Promise.all([
+      db.repos.clients.list(),
+      db.repos.brands.list(),
+      db.repos.posts.list(),
+      db.repos.campaigns.list(),
+      db.repos.analytics.list(),
+      db.repos.recommendations.list()
+    ]);
+
+    const scopedBrands = intelFilterBrand === "all" ? brands : brands.filter((b) => b.id === intelFilterBrand);
+    const out = Agency.generateAgencyRecommendations({
+      clients,
+      brands: scopedBrands,
+      posts,
+      campaigns,
+      analytics,
+      existingRecommendations: savedRecs,
+      scorePostFn: Intel ? Intel.scorePostContent : null,
+      analyzeBestTimeFn: Analytics.analyzeBestTimeToPost
+    });
+
+    $("appContent").innerHTML = `
+      <div class="card" style="margin-bottom:16px;">
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap;">
+          <div>
+            <h2 class="card-title">Actionable Marketing Intelligence</h2>
+            <div class="muted small">Evidence-backed recommendations from quality scores, engagement, consistency &amp; timestamps (never fabricated).</div>
+          </div>
+          <select id="inBrandFilter" style="width:200px;"><option value="all">All Brands (${brands.length})</option>${brands.map((b) => `<option value="${UI.esc(b.id)}" ${intelFilterBrand === b.id ? "selected" : ""}>${UI.esc(b.name)}</option>`).join("")}</select>
+        </div>
+      </div>
+
+      ${!out.hasEnoughData
+        ? UI.renderEmptyState({ badge: "Insufficient Data", title: "Not enough stored data yet", description: out.insufficientReason })
+        : `<div style="display:flex; flex-direction:column; gap:12px;">
+            ${out.recommendations.map((r) => `
+              <div class="card">
+                <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:10px; flex-wrap:wrap;">
+                  <div>
+                    <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;">
+                      <strong>${UI.esc(r.title)}</strong>
+                      <span class="badge ${r.priority === "High" ? "badge-rose" : r.priority === "Medium" ? "badge-amber" : "badge-violet"}">${UI.esc(r.priority)} Priority</span>
+                      <span class="badge badge-emerald">${UI.esc(r.status)}</span>
+                    </div>
+                    <div class="muted small mt-8"><strong>Scope:</strong> ${UI.esc(r.clientName)} → ${UI.esc(r.brandName)}</div>
+                    <div class="small mt-8"><strong>Why:</strong> ${UI.esc(r.reason)}</div>
+                    <div class="muted small mt-8"><strong>Evidence:</strong> ${UI.esc(r.evidence)}</div>
+                    <div class="small mt-8"><strong>Suggested Action:</strong> ${UI.esc(r.suggestedAction)}</div>
+                  </div>
+                  <div style="display:flex; gap:5px; flex-wrap:wrap;">
+                    ${Agency.REC_STATUSES.map((st) => `<button type="button" class="btn btn-xs ${r.status === st ? "btn-primary" : "btn-secondary"}" data-rec-key="${UI.esc(r.recKey)}" data-rec-title="${UI.esc(r.title)}" data-rec-brand="${UI.esc(r.brandId)}" data-rec-status="${st}">${st}</button>`).join("")}
+                  </div>
+                </div>
+              </div>
+            `).join("")}
+          </div>`
+      }
+    `;
+
+    $("inBrandFilter").addEventListener("change", (e) => { intelFilterBrand = e.target.value; renderIntelligence(); });
+    document.querySelectorAll("[data-rec-status]").forEach((b) => b.addEventListener("click", async () => {
+      const recKey = b.dataset.recKey;
+      const status = b.dataset.recStatus;
+      const existing = savedRecs.find((x) => (x.recKey || x.id) === recKey);
+      if (existing) {
+        await db.repos.recommendations.update(existing.id, { status });
+      } else {
+        await db.repos.recommendations.create({
+          recKey,
+          title: b.dataset.recTitle,
+          brandId: b.dataset.recBrand || "",
+          status
+        });
+      }
+      UI.toast(`Recommendation marked ${status}`);
+      renderIntelligence();
+    }));
+  }
+
+  // --- V0.6: 17. AGENCY TASKS & DEADLINES ---
+  async function renderTasks() {
+    const [clients, brands, campaigns, posts, tasks] = await Promise.all([
+      db.repos.clients.list(),
+      db.repos.brands.list(),
+      db.repos.campaigns.list(),
+      db.repos.posts.list(),
+      db.repos.tasks.list()
+    ]);
+
+    const editing = editingTaskId ? tasks.find((t) => t.id === editingTaskId) : null;
+    const grouped = Agency.classifyTasks(tasks, "2026-12-28");
+
+    const renderTaskCard = (t) => {
+      const b = brands.find((x) => x.id === t.brandId);
+      const c = clients.find((x) => x.id === t.clientId);
+      return `
+        <div class="kanban-card">
+          <div style="display:flex; justify-content:space-between; gap:6px; align-items:flex-start;">
+            <strong style="font-size:12.5px;">${UI.esc(t.title)}</strong>
+            <span class="badge ${t.priority === "High" ? "badge-rose" : t.priority === "Medium" ? "badge-amber" : "badge-violet"}">${UI.esc(t.priority || "Medium")}</span>
+          </div>
+          <div class="muted" style="font-size:11.5px;">${UI.esc(c?.name || "Agency")} · ${UI.esc(b?.name || "General")}</div>
+          <div class="muted" style="font-size:11.5px; font-family:var(--font-mono);">Due: ${UI.esc(t.dueDate || "None")}</div>
+          ${t.notes ? `<div class="muted small">${UI.esc(t.notes)}</div>` : ""}
+          <div style="display:flex; gap:4px; flex-wrap:wrap; margin-top:4px;">
+            <select data-task-move="${UI.esc(t.id)}" style="width:auto; padding:3px 6px; font-size:11px;">
+              ${Agency.TASK_STATUSES.map((st) => `<option value="${st}" ${(t.status || "To Do") === st ? "selected" : ""}>${st}</option>`).join("")}
+            </select>
+            <button type="button" class="btn btn-secondary btn-xs" data-edit-task="${UI.esc(t.id)}">Edit</button>
+            <button type="button" class="btn btn-danger btn-xs" data-del-task="${UI.esc(t.id)}">Del</button>
+          </div>
+        </div>
+      `;
+    };
+
+    $("appContent").innerHTML = `
+      <div class="grid-2" style="margin-bottom:16px;">
+        <div class="card">
+          <div class="card-head">
+            <h2 class="card-title">${editing ? "Edit Task" : "Create Agency Task"}</h2>
+            ${editing ? `<button type="button" id="btnCancelTaskEdit" class="btn btn-secondary btn-xs">New Task</button>` : ""}
+          </div>
+          <form id="taskForm" class="form-grid">
+            <div class="field full"><label for="tkTitle">Task Title *</label><input type="text" id="tkTitle" required value="${UI.esc(editing?.title || "")}" placeholder="e.g. Finalize Q1 carousel copy" /></div>
+            <div class="field"><label for="tkClient">Client</label><select id="tkClient"><option value="">Agency Internal</option>${clients.map((c) => `<option value="${UI.esc(c.id)}" ${editing?.clientId === c.id ? "selected" : ""}>${UI.esc(c.name)}</option>`).join("")}</select></div>
+            <div class="field"><label for="tkBrand">Brand</label><select id="tkBrand"><option value="">All / General</option>${brands.map((b) => `<option value="${UI.esc(b.id)}" ${editing?.brandId === b.id ? "selected" : ""}>${UI.esc(b.name)}</option>`).join("")}</select></div>
+            <div class="field"><label for="tkPriority">Priority</label><select id="tkPriority">${Agency.TASK_PRIORITIES.map((p) => `<option value="${p}" ${(editing?.priority || "Medium") === p ? "selected" : ""}>${p}</option>`).join("")}</select></div>
+            <div class="field"><label for="tkDue">Due Date</label><input type="date" id="tkDue" value="${UI.esc(editing?.dueDate || "2026-12-30")}" /></div>
+            <div class="field"><label for="tkStatus">Status</label><select id="tkStatus">${Agency.TASK_STATUSES.map((s) => `<option value="${s}" ${(editing?.status || "To Do") === s ? "selected" : ""}>${s}</option>`).join("")}</select></div>
+            <div class="field"><label for="tkCamp">Related Campaign</label><select id="tkCamp"><option value="">None</option>${campaigns.map((c) => `<option value="${UI.esc(c.id)}" ${editing?.campaignId === c.id ? "selected" : ""}>${UI.esc(c.name)}</option>`).join("")}</select></div>
+            <div class="field full"><label for="tkPost">Related Post</label><select id="tkPost"><option value="">None</option>${posts.map((p) => `<option value="${UI.esc(p.id)}" ${editing?.postId === p.id ? "selected" : ""}>${UI.esc(p.title)}</option>`).join("")}</select></div>
+            <div class="field full"><label for="tkNotes">Notes</label><textarea id="tkNotes" rows="2">${UI.esc(editing?.notes || "")}</textarea></div>
+            <div class="field full"><button type="submit" class="btn btn-primary btn-sm">${editing ? "Save Task Changes" : "Create Task"}</button></div>
+          </form>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <h2 class="card-title">Deadline Summary (${tasks.length})</h2>
+            <div style="display:flex; gap:6px;">
+              <button type="button" class="btn btn-xs ${taskViewMode === "list" ? "btn-primary" : "btn-secondary"}" data-tv-mode="list">List View</button>
+              <button type="button" class="btn btn-xs ${taskViewMode === "kanban" ? "btn-primary" : "btn-secondary"}" data-tv-mode="kanban">Kanban View</button>
+            </div>
+          </div>
+          <div class="grid-3">
+            <div class="kpi-card"><span class="kpi-label">Overdue</span><span class="kpi-val" style="color:var(--rose);">${grouped.overdue.length}</span></div>
+            <div class="kpi-card"><span class="kpi-label">Upcoming</span><span class="kpi-val">${grouped.upcoming.length}</span></div>
+            <div class="kpi-card"><span class="kpi-label">Completed</span><span class="kpi-val" style="color:var(--emerald);">${grouped.completed.length}</span></div>
+          </div>
+          <div class="muted small mt-12">Use List View to focus on Overdue &amp; Upcoming deadlines, or switch to Kanban View below to move tasks across stages.</div>
+        </div>
+      </div>
+
+      ${taskViewMode === "kanban"
+        ? `<div class="kanban-grid">
+            ${Agency.TASK_STATUSES.map((st) => `
+              <div class="kanban-col">
+                <div class="kanban-col-head"><span>${st}</span><span class="badge badge-violet">${grouped.kanban[st].length}</span></div>
+                ${grouped.kanban[st].length === 0 ? `<div class="muted small">Empty</div>` : grouped.kanban[st].map(renderTaskCard).join("")}
+              </div>
+            `).join("")}
+          </div>`
+        : `<div class="grid-3">
+            <div class="card"><h3 class="card-title">Overdue (${grouped.overdue.length})</h3><div style="display:flex; flex-direction:column; gap:8px; margin-top:10px;">${grouped.overdue.length ? grouped.overdue.map(renderTaskCard).join("") : `<div class="muted small">No overdue tasks.</div>`}</div></div>
+            <div class="card"><h3 class="card-title">Upcoming (${grouped.upcoming.length})</h3><div style="display:flex; flex-direction:column; gap:8px; margin-top:10px;">${grouped.upcoming.length ? grouped.upcoming.map(renderTaskCard).join("") : `<div class="muted small">No upcoming tasks.</div>`}</div></div>
+            <div class="card"><h3 class="card-title">Completed (${grouped.completed.length})</h3><div style="display:flex; flex-direction:column; gap:8px; margin-top:10px;">${grouped.completed.length ? grouped.completed.map(renderTaskCard).join("") : `<div class="muted small">No completed tasks yet.</div>`}</div></div>
+          </div>`
+      }
+    `;
+
+    $("btnCancelTaskEdit")?.addEventListener("click", () => { editingTaskId = null; renderTasks(); });
+    document.querySelectorAll("[data-tv-mode]").forEach((b) => b.addEventListener("click", () => { taskViewMode = b.dataset.tvMode; renderTasks(); }));
+
+    $("taskForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const status = $("tkStatus").value;
+      const payload = {
+        title: $("tkTitle").value.trim(),
+        clientId: $("tkClient").value,
+        brandId: $("tkBrand").value,
+        priority: $("tkPriority").value,
+        dueDate: $("tkDue").value,
+        status,
+        campaignId: $("tkCamp").value,
+        postId: $("tkPost").value,
+        notes: $("tkNotes").value.trim(),
+        completedAt: status === "Done" ? new Date().toISOString() : ""
+      };
+      if (editing) {
+        await db.repos.tasks.update(editing.id, payload);
+        editingTaskId = null;
+        UI.toast("Task updated");
+      } else {
+        await db.repos.tasks.create(payload);
+        UI.toast("Task created");
+      }
+      renderTasks();
+    });
+
+    document.querySelectorAll("[data-task-move]").forEach((sel) => sel.addEventListener("change", async () => {
+      const status = sel.value;
+      await db.repos.tasks.update(sel.dataset.taskMove, { status, completedAt: status === "Done" ? new Date().toISOString() : "" });
+      UI.toast(`Task moved to ${status}`);
+      renderTasks();
+    }));
+    document.querySelectorAll("[data-edit-task]").forEach((b) => b.addEventListener("click", () => { editingTaskId = b.dataset.editTask; renderTasks(); }));
+    document.querySelectorAll("[data-del-task]").forEach((b) => b.addEventListener("click", async () => {
+      await db.repos.tasks.delete(b.dataset.delTask);
+      UI.toast("Task deleted");
+      renderTasks();
+    }));
+  }
+
   function renderPlaceholder(routeKey) {
     const info = ROUTES[routeKey];
     $("appContent").innerHTML = UI.renderEmptyState({
@@ -2109,6 +2826,11 @@
     });
     $("sidebar").classList.remove("open");
 
+    if (route === "agency") return renderAgencyDashboard();
+    if (route === "clients") return renderClients();
+    if (route === "tasks") return renderTasks();
+    if (route === "reports") return renderReports();
+    if (route === "intelligence") return renderIntelligence();
     if (route === "dashboard") return renderDashboard();
     if (route === "brands") return renderBrands();
     if (route === "composer") return renderComposer();
@@ -2144,6 +2866,14 @@
       await Demo.seedDemoData(db);
     }
     await renderBrandSelector();
+
+    $("clientSelector")?.addEventListener("change", async (e) => {
+      activeClientId = e.target.value;
+      localStorage.setItem("socialpulse_active_client", activeClientId);
+      await renderBrandSelector();
+      editingPostId = null; editorCaptions = [""]; editorMediaIds = [];
+      renderRoute();
+    });
 
     $("brandSelector").addEventListener("change", (e) => {
       activeBrandId = e.target.value;

@@ -4,7 +4,7 @@
   "description": "SocialPulse — Local-first Social Media Management & Intelligence Platform (Phase 1 Foundation).",
   "main": "js/db.js",
   "scripts": {
-    "test": "node --test test/db.test.js test/phase2.test.js test/phase3.test.js test/phase4.test.js test/phase5.test.js test/phase6.test.js test/phase7.test.js"
+    "test": "node --test test/db.test.js test/phase2.test.js test/phase3.test.js test/phase4.test.js test/phase5.test.js test/phase6.test.js test/phase7.test.js test/phase8.test.js"
   },
   "author": "Abhimanyu K",
   "license": "MIT",

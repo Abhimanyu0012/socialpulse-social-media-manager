@@ -3,10 +3,10 @@ const assert = require("node:assert/strict");
 const DB = require("../js/db.js");
 const Demo = require("../js/demo-data.js");
 
-test("Database initialization creates all 9 versioned repositories", async () => {
+test("Database initialization creates all versioned repositories", async () => {
   const db = await DB.createDatabase({ forceMemory: true });
   assert.equal(db.meta.version, DB.SCHEMA_VERSION);
-  assert.equal(db.stores.length, 9);
+  assert.equal(db.stores.length, DB.STORES.length);
   for (const name of DB.STORES) {
     assert.ok(db.repos[name], `Missing repository: ${name}`);
   }

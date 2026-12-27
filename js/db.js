@@ -8,9 +8,10 @@
   "use strict";
 
   const DB_NAME = "socialpulse_db";
-  const SCHEMA_VERSION = 1;
+  const SCHEMA_VERSION = 2;
 
   const STORES = [
+    "clients",
     "brands",
     "posts",
     "media",
@@ -19,10 +20,13 @@
     "hashtags",
     "competitors",
     "approvals",
-    "activityLogs"
+    "activityLogs",
+    "tasks",
+    "recommendations"
   ];
 
   const REQUIRED_FIELDS = {
+    clients: ["name"],
     brands: ["name"],
     posts: ["brandId", "title"],
     media: ["brandId", "name"],
@@ -31,7 +35,9 @@
     hashtags: ["brandId", "tag"],
     competitors: ["brandId", "handle"],
     approvals: ["brandId", "postId"],
-    activityLogs: ["brandId", "action"]
+    activityLogs: ["brandId", "action"],
+    tasks: ["title"],
+    recommendations: ["title"]
   };
 
   function generateId(prefix = "sp") {
@@ -92,7 +98,7 @@
           STORES.forEach((storeName) => {
             if (!db.objectStoreNames.contains(storeName)) {
               const os = db.createObjectStore(storeName, { keyPath: "id" });
-              if (storeName !== "brands") os.createIndex("brandId", "brandId", { unique: false });
+              if (storeName !== "brands" && storeName !== "clients") os.createIndex("brandId", "brandId", { unique: false });
               os.createIndex("createdAt", "createdAt", { unique: false });
             }
           });
