@@ -1,0 +1,14 @@
+{
+  "name": "socialpulse",
+  "version": "0.1.0",
+  "description": "SocialPulse — Local-first Social Media Management & Intelligence Platform (Phase 1 Foundation).",
+  "main": "js/db.js",
+  "scripts": {
+    "test": "node --test test/db.test.js"
+  },
+  "author": "Abhimanyu K",
+  "license": "MIT",
+  "engines": {
+    "node": ">=18.0.0"
+  }
+}

@@ -1,0 +1,55 @@
+:root {
+  --bg: #080d18;
+  --sidebar: #0b1120;
+  --surface: #0f172a;
+  --surface-2: #162033;
+  --border: rgba(148, 163, 184, 0.16);
+  --text: #f1f5f9;
+  --muted: #94a3b8;
+  --dim: #64748b;
+
+  /* SocialPulse Brand Identity */
+  --amber: #f4bc68;
+  --amber-hover: #eab055;
+  --amber-soft: rgba(244, 188, 104, 0.14);
+  --amber-border: rgba(244, 188, 104, 0.36);
+
+  --violet: #9275e8;
+  --violet-soft: rgba(146, 117, 232, 0.15);
+  --violet-border: rgba(146, 117, 232, 0.38);
+
+  --emerald: #10b981;
+  --emerald-soft: rgba(16, 185, 129, 0.14);
+
+  --rose: #f43f5e;
+  --rose-soft: rgba(244, 63, 94, 0.14);
+
+  --radius: 14px;
+  --radius-sm: 9px;
+  --shadow: 0 10px 26px rgba(2, 6, 23, 0.35);
+  --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, monospace;
+}
+
+:root[data-theme="light"] {
+  --bg: #f8fafc;
+  --sidebar: #0b1120;
+  --surface: #ffffff;
+  --surface-2: #f1f5f9;
+  --border: rgba(15, 23, 42, 0.10);
+  --text: #0f172a;
+  --muted: #475569;
+  --dim: #64748b;
+  --amber: #d99b38;
+  --amber-hover: #c58828;
+  --amber-soft: rgba(217, 155, 56, 0.12);
+  --amber-border: rgba(217, 155, 56, 0.38);
+  --violet: #7c5ce0;
+  --violet-soft: rgba(124, 92, 224, 0.11);
+  --violet-border: rgba(124, 92, 224, 0.34);
+  --emerald: #059669;
+  --emerald-soft: rgba(5, 150, 105, 0.11);
+  --rose: #e11d48;
+  --rose-soft: rgba(225, 29, 72, 0.10);
+  --shadow: 0 8px 22px rgba(15, 23, 42, 0.06);
+}
