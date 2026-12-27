@@ -1163,8 +1163,8 @@
                 return `
                   <text x="4" y="${y + 4}" fill="currentColor" font-size="11">${(o.handle || o.name).slice(0, 16)} (${o.observedDate || "—"})</text>
                   <rect x="180" y="${y - 7}" width="190" height="13" rx="4" fill="rgba(148,163,184,0.14)" />
-                  <rect x="180" y="${y - 7}" width="${w}" height="13" rx="4" fill="#9275e8" />
-                  <text x="376" y="${y + 4}" fill="#f4bc68" font-size="11" font-family="JetBrains Mono, monospace">${foll ? foll.toLocaleString("en-IN") : "—"}</text>
+                  <rect x="180" y="${y - 7}" width="${w}" height="13" rx="4" fill="#18181B" />
+                  <text x="376" y="${y + 4}" fill="#52525B" font-size="11" font-family="Inter, sans-serif" font-weight="600">${foll ? foll.toLocaleString("en-IN") : "—"}</text>
                 `;
               }).join("")}
             </svg>
@@ -1387,14 +1387,14 @@
 
       <!-- 7 Visualizations -->
       <div class="grid-3" style="margin-bottom:16px;">
-        <div class="card"><h3 class="card-title">Reach Trend</h3>${renderTrendSvg(dash.trends, "reach", "#f4bc68", "Reach trend")}</div>
-        <div class="card"><h3 class="card-title">Engagement Trend</h3>${renderTrendSvg(dash.trends, "engagement", "#10b981", "Engagement trend")}</div>
-        <div class="card"><h3 class="card-title">Follower Growth</h3>${renderTrendSvg(dash.trends, "followers", "#9275e8", "Follower growth")}</div>
+        <div class="card"><h3 class="card-title">Reach Trend</h3>${renderTrendSvg(dash.trends, "reach", "#18181B", "Reach trend")}</div>
+        <div class="card"><h3 class="card-title">Engagement Trend</h3>${renderTrendSvg(dash.trends, "engagement", "#52525B", "Engagement trend")}</div>
+        <div class="card"><h3 class="card-title">Follower Growth</h3>${renderTrendSvg(dash.trends, "followers", "#71717A", "Follower growth")}</div>
       </div>
 
       <div class="grid-2" style="margin-bottom:16px;">
-        <div class="card"><h3 class="card-title">Platform Comparison (Eng &amp; ER%)</h3>${renderBarSvg(dash.platformBreakdown, "#f4bc68")}</div>
-        <div class="card"><h3 class="card-title">Content Format Comparison (Eng &amp; ER%)</h3>${renderBarSvg(dash.formatBreakdown, "#9275e8")}</div>
+        <div class="card"><h3 class="card-title">Platform Comparison (Eng &amp; ER%)</h3>${renderBarSvg(dash.platformBreakdown, "#18181B")}</div>
+        <div class="card"><h3 class="card-title">Content Format Comparison (Eng &amp; ER%)</h3>${renderBarSvg(dash.formatBreakdown, "#52525B")}</div>
       </div>
 
       <div class="grid-2" style="margin-bottom:16px;">
@@ -1839,7 +1839,12 @@
   }
 
   async function boot() {
-    applyTheme(DB.getThemePreference());
+    let initialTheme = "light";
+    try {
+      const saved = localStorage.getItem("socialpulse_theme");
+      if (saved === "dark" || saved === "light") initialTheme = saved;
+    } catch {}
+    applyTheme(initialTheme);
     $("appContent").innerHTML = UI.renderLoading("Initializing IndexedDB…");
 
     try {
