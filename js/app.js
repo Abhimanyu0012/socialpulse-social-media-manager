@@ -147,13 +147,14 @@
           </div>
           ${posts.length === 0
             ? UI.renderEmptyState({ badge: "Empty", title: "No posts found", description: "Create a post in Content Studio." })
-            : `<div class="table-wrap"><table><thead><tr><th>Title</th><th>Platform</th><th>Status</th><th>Planned</th></tr></thead><tbody>
+            : `<div class="table-wrap"><table><thead><tr><th>Title</th><th>Platform</th><th>Status</th><th>Planned</th><th></th></tr></thead><tbody>
                 ${posts.map((p) => `
                   <tr>
                     <td><strong>${UI.esc(p.title)}</strong></td>
                     <td>${UI.esc(p.platform || "—")}</td>
-                    <td><span class="badge ${Core.statusBadgeClass(p.status)}">${p.status}</span></td>
-                    <td style="font-family:var(--font-mono); font-size:12px;">${p.scheduledFor || p.scheduledDate || "—"}</td>
+                    <td><span class="badge ${Core.statusBadgeClass(p.status)}">${UI.esc(p.status)}</span></td>
+                    <td style="font-family:var(--font-mono); font-size:12px;">${UI.esc(p.scheduledFor || p.scheduledDate || "—")}</td>
+                    <td><button type="button" class="btn btn-secondary btn-xs" data-dash-edit="${UI.esc(p.id)}">Edit</button></td>
                   </tr>
                 `).join("")}
               </tbody></table></div>`
@@ -161,12 +162,23 @@
         </div>
         <div class="card">
           <div class="card-head"><h2 class="card-title">Activity Log</h2><span class="badge badge-emerald">Local Audit</span></div>
-          <div class="table-wrap"><table><thead><tr><th>Action</th><th>Actor</th></tr></thead><tbody>
-            ${logs.map((l) => `<tr><td>${UI.esc(l.action)}</td><td class="muted">${UI.esc(l.actor || "User")}</td></tr>`).join("")}
-          </tbody></table></div>
+          ${logs.length === 0
+            ? UI.renderEmptyState({ badge: "No Activity", title: "No recent actions", description: "Actions on posts, media, and approvals will show here." })
+            : `<div class="table-wrap"><table><thead><tr><th>Action</th><th>Actor</th></tr></thead><tbody>
+                ${logs.map((l) => `<tr><td>${UI.esc(l.action)}</td><td class="muted">${UI.esc(l.actor || "User")}</td></tr>`).join("")}
+              </tbody></table></div>`
+          }
         </div>
       </div>
     `;
+
+    document.querySelectorAll("[data-dash-edit]").forEach((b) => b.addEventListener("click", () => {
+      editingPostId = b.dataset.dashEdit;
+      editorCaptions = [""];
+      activeCaptionIdx = 0;
+      editorMediaIds = [];
+      location.hash = "#/composer";
+    }));
   }
 
   // --- 1. BRAND WORKSPACES ---
@@ -348,7 +360,7 @@
       <div class="grid-2">
         <div class="card">
           <div class="card-head">
-            <h2 class="card-title">${activePost ? "Edit Post" : "New Post"} — ${brand.name}</h2>
+            <h2 class="card-title">${activePost ? "Edit Post" : "New Post"} — ${UI.esc(brand.name)}</h2>
             <div style="display:flex; gap:6px;">
               ${activePost ? `<button type="button" id="btnNewPost" class="btn btn-secondary btn-xs">+ New</button>` : ""}
               ${activePost ? `<button type="button" id="btnDupPost" class="btn btn-secondary btn-xs">Duplicate</button>` : ""}
@@ -366,7 +378,7 @@
           </div>
 
           <form id="postForm" class="form-grid">
-            <div class="field full"><label for="poTitle">Post Title *</label><input type="text" id="poTitle" required value="${defTitle}" placeholder="e.g. 10% Niacinamide Hook Test" /></div>
+            <div class="field full"><label for="poTitle">Post Title *</label><input type="text" id="poTitle" required value="${UI.esc(defTitle)}" placeholder="e.g. 10% Niacinamide Hook Test" /></div>
             <div class="field">
               <label for="poPlatform">Platform</label>
               <select id="poPlatform">
@@ -388,15 +400,15 @@
                   <button type="button" id="btnAddCapVer" class="btn btn-xs btn-secondary">+ Version</button>
                 </div>
               </div>
-              <textarea id="poCaption" rows="4" placeholder="Write caption version ${activeCaptionIdx + 1}...">${curCaption}</textarea>
+              <textarea id="poCaption" rows="4" placeholder="Write caption version ${activeCaptionIdx + 1}...">${UI.esc(curCaption)}</textarea>
               <div class="char-meter">
                 <span class="muted">Platform Guidance (${curPlatform})</span>
                 <span id="poCharCount" class="char-${charInfo.state}">${charInfo.len} / ${charInfo.limit} chars</span>
               </div>
             </div>
 
-            <div class="field"><label for="poHashtags">Hashtags</label><input type="text" id="poHashtags" value="${defHashtags}" placeholder="#SkincareIndia #D2C" /></div>
-            <div class="field"><label for="poCta">CTA</label><input type="text" id="poCta" value="${activePost?.cta || ""}" placeholder="Comment ROUTINE..." /></div>
+            <div class="field"><label for="poHashtags">Hashtags</label><input type="text" id="poHashtags" value="${UI.esc(defHashtags)}" placeholder="#SkincareIndia #D2C" /></div>
+            <div class="field"><label for="poCta">CTA</label><input type="text" id="poCta" value="${UI.esc(activePost?.cta || "")}" placeholder="Comment ROUTINE..." /></div>
 
             <div class="field">
               <label for="poDate">Planned Publishing Date</label>
@@ -417,7 +429,7 @@
               <label for="poCampaign">Campaign</label>
               <select id="poCampaign">
                 <option value="">None</option>
-                ${campaigns.map((c) => `<option value="${c.id}" ${c.id === activePost?.campaignId ? "selected" : ""}>${c.name}</option>`).join("")}
+                ${campaigns.map((c) => `<option value="${UI.esc(c.id)}" ${c.id === activePost?.campaignId ? "selected" : ""}>${UI.esc(c.name)}</option>`).join("")}
               </select>
             </div>
 
@@ -677,9 +689,9 @@
               <div class="cal-cell" data-drop-date="${day.dateKey}">
                 <div class="cal-date-row"><strong>${day.label}</strong><button type="button" class="btn btn-xs btn-secondary" data-create-date="${day.dateKey}">+</button></div>
                 ${dayPosts.map((p) => `
-                  <div class="cal-post-chip" draggable="true" data-drag-post="${p.id}">
-                    <strong>${p.title}</strong>
-                    <span class="muted" style="font-size:10px;">${p.platform} · ${p.status}</span>
+                  <div class="cal-post-chip" draggable="true" data-drag-post="${UI.esc(p.id)}" data-cal-open="${UI.esc(p.id)}" title="Click to edit or drag to reschedule">
+                    <strong>${UI.esc(p.title)}</strong>
+                    <span class="muted" style="font-size:10px;">${UI.esc(p.platform)} · ${UI.esc(p.status)}</span>
                   </div>
                 `).join("")}
               </div>
@@ -836,7 +848,7 @@
     $("appContent").innerHTML = `
       <div class="card">
         <div class="card-head">
-          <h2 class="card-title">Upload Media to ${brand.name} (IndexedDB)</h2>
+          <h2 class="card-title">Upload Media to ${UI.esc(brand.name)} (IndexedDB)</h2>
           <span class="muted small">Images ≤ 5 MB · Videos ≤ 25 MB</span>
         </div>
         <form id="mediaForm" class="form-grid">
@@ -868,10 +880,10 @@
                   }
                 </div>
                 <div class="media-meta">
-                  <strong style="font-size:13px; word-break:break-all;">${m.name}</strong>
-                  <div class="muted small">${m.folder || "General"} · ${m.sizeKb || 0} KB</div>
+                  <strong style="font-size:13px; word-break:break-all;">${UI.esc(m.name)}</strong>
+                  <div class="muted small">${UI.esc(m.folder || "General")} · ${m.sizeKb || 0} KB</div>
                   <div style="display:flex; gap:4px; flex-wrap:wrap;">
-                    ${(m.tags || []).map((t) => `<span class="badge badge-violet">#${t}</span>`).join("")}
+                    ${(m.tags || []).map((t) => `<span class="badge badge-violet">#${UI.esc(t)}</span>`).join("")}
                   </div>
                   <button type="button" class="btn btn-danger btn-xs mt-8" data-del-media="${m.id}">Delete Asset</button>
                 </div>
@@ -1121,7 +1133,9 @@
     const brand = brands.find((b) => b.id === activeBrandId) || brands[0];
     if (!brand) return;
 
-    const obs = Core.filterByBrand(await db.repos.competitors.list(), brand.id);
+    const q = searchQuery.toLowerCase();
+    const obs = Core.filterByBrand(await db.repos.competitors.list(), brand.id)
+      .filter((o) => !q || (o.name || "").toLowerCase().includes(q) || (o.handle || "").toLowerCase().includes(q) || (o.notes || "").toLowerCase().includes(q));
     const grouped = Core.groupCompetitorHistory(obs);
 
     // Build SVG follower comparison from recorded observations
@@ -1155,38 +1169,44 @@
         <div style="display:flex; flex-direction:column; gap:16px;">
           <div class="card">
             <div class="card-head"><h2 class="card-title">Recorded Observations Chart</h2><span class="badge badge-violet">${Object.keys(grouped).length} Handles</span></div>
-            <svg viewBox="0 0 430 175" width="100%" role="img" aria-label="Manual competitor follower observations">
-              ${chartRows.map((o, idx) => {
-                const y = 20 + idx * 26;
-                const foll = Number(o.followers) || 0;
-                const w = Math.max(8, (foll / maxFoll) * 190);
-                return `
-                  <text x="4" y="${y + 4}" fill="currentColor" font-size="11">${(o.handle || o.name).slice(0, 16)} (${o.observedDate || "—"})</text>
-                  <rect x="180" y="${y - 7}" width="190" height="13" rx="4" fill="rgba(148,163,184,0.14)" />
-                  <rect x="180" y="${y - 7}" width="${w}" height="13" rx="4" fill="#18181B" />
-                  <text x="376" y="${y + 4}" fill="#52525B" font-size="11" font-family="Inter, sans-serif" font-weight="600">${foll ? foll.toLocaleString("en-IN") : "—"}</text>
-                `;
-              }).join("")}
-            </svg>
+            ${obs.length === 0
+              ? UI.renderEmptyState({ badge: "No Data", title: "No competitor observations yet", description: "Record an observation on the left to plot manual follower snapshots." })
+              : `<svg viewBox="0 0 430 175" width="100%" role="img" aria-label="Manual competitor follower observations">
+                  ${chartRows.map((o, idx) => {
+                    const y = 20 + idx * 26;
+                    const foll = Number(o.followers) || 0;
+                    const w = Math.max(8, (foll / maxFoll) * 190);
+                    return `
+                      <text x="4" y="${y + 4}" fill="currentColor" font-size="11">${UI.esc((o.handle || o.name || "").slice(0, 16))} (${UI.esc(o.observedDate || "—")})</text>
+                      <rect x="180" y="${y - 7}" width="190" height="13" rx="4" fill="rgba(148,163,184,0.14)" />
+                      <rect x="180" y="${y - 7}" width="${w}" height="13" rx="4" fill="#18181B" />
+                      <text x="376" y="${y + 4}" fill="#52525B" font-size="11" font-family="Inter, sans-serif" font-weight="600">${foll ? foll.toLocaleString("en-IN") : "—"}</text>
+                    `;
+                  }).join("")}
+                </svg>`
+            }
           </div>
 
           <div class="card">
             <div class="card-head"><h2 class="card-title">Observation Log (${obs.length})</h2></div>
-            <div class="table-wrap">
-              <table>
-                <thead><tr><th>Competitor</th><th>Observed</th><th>Freq &amp; Notes</th><th>Action</th></tr></thead>
-                <tbody>
-                  ${obs.map((o) => `
-                    <tr>
-                      <td><strong>${o.name || o.handle}</strong><div class="muted small">${o.handle} · ${o.platform || ""}</div></td>
-                      <td style="font-family:var(--font-mono); font-size:11.5px;">${o.observedDate || "—"}<div class="muted small">${o.followers ? Number(o.followers).toLocaleString("en-IN") : "—"}</div></td>
-                      <td class="muted small">${o.frequency || ""} ${o.notes || ""}</td>
-                      <td><button type="button" class="btn btn-danger btn-xs" data-del-comp="${o.id}">Del</button></td>
-                    </tr>
-                  `).join("")}
-                </tbody>
-              </table>
-            </div>
+            ${obs.length === 0
+              ? UI.renderEmptyState({ badge: "Empty", title: "No logged competitors", description: "Observations added for this brand will appear here." })
+              : `<div class="table-wrap">
+                  <table>
+                    <thead><tr><th>Competitor</th><th>Observed</th><th>Freq &amp; Notes</th><th>Action</th></tr></thead>
+                    <tbody>
+                      ${obs.map((o) => `
+                        <tr>
+                          <td><strong>${UI.esc(o.name || o.handle)}</strong><div class="muted small">${UI.esc(o.handle)} · ${UI.esc(o.platform || "")}</div></td>
+                          <td style="font-family:var(--font-mono); font-size:11.5px;">${UI.esc(o.observedDate || "—")}<div class="muted small">${o.followers ? Number(o.followers).toLocaleString("en-IN") : "—"}</div></td>
+                          <td class="muted small">${UI.esc(o.frequency || "")} ${UI.esc(o.notes || "")}</td>
+                          <td><button type="button" class="btn btn-danger btn-xs" data-del-comp="${UI.esc(o.id)}">Del</button></td>
+                        </tr>
+                      `).join("")}
+                    </tbody>
+                  </table>
+                </div>`
+            }
           </div>
         </div>
       </div>
@@ -1232,49 +1252,55 @@
       <div class="grid-2">
         <div class="card">
           <div class="card-head"><h2 class="card-title">Review Queue (${posts.length} Posts)</h2></div>
-          <div style="display:flex; flex-direction:column; gap:12px;">
-            ${posts.map((p) => {
-              const ap = approvals.find((a) => a.postId === p.id);
-              const hist = ap?.history || [];
-              return `
-                <div class="card" style="padding:13px; background:var(--surface-2);">
-                  <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
-                    <strong>${p.title}</strong>
-                    <span class="badge ${Core.statusBadgeClass(p.status)}">${p.status}</span>
-                  </div>
-                  <div class="muted small mt-8">${p.platform} · Planned: ${p.scheduledDate || "Unscheduled"}</div>
-                  <div class="form-grid mt-8">
-                    <input type="text" placeholder="Reviewer name" value="Brand Lead" id="revName_${p.id}" />
-                    <input type="text" placeholder="Reviewer comment..." id="revComment_${p.id}" />
-                  </div>
-                  <div style="display:flex; gap:6px; flex-wrap:wrap; margin-top:8px;">
-                    <button type="button" class="btn btn-secondary btn-xs" data-app-act="In Review" data-post="${p.id}">Submit for Review</button>
-                    <button type="button" class="btn btn-primary btn-xs" data-app-act="Approved" data-post="${p.id}">Approve</button>
-                    <button type="button" class="btn btn-danger btn-xs" data-app-act="Changes Requested" data-post="${p.id}">Request Changes</button>
-                  </div>
-                  ${hist.length > 0 ? `<div class="muted small mt-8">History (${hist.length}): ${hist.map((h) => `${h.decision} (${h.reviewer} · ${h.timestamp.slice(0, 10)})`).join(" → ")}</div>` : ""}
-                </div>
-              `;
-            }).join("")}
-          </div>
+          ${posts.length === 0
+            ? UI.renderEmptyState({ badge: "Empty Queue", title: "No posts to review", description: "Create a post in Content Studio to submit it for review." })
+            : `<div style="display:flex; flex-direction:column; gap:12px;">
+                ${posts.map((p) => {
+                  const ap = approvals.find((a) => a.postId === p.id);
+                  const hist = ap?.history || [];
+                  return `
+                    <div class="card" style="padding:13px; background:var(--surface-2);">
+                      <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
+                        <strong>${UI.esc(p.title)}</strong>
+                        <span class="badge ${Core.statusBadgeClass(p.status)}">${UI.esc(p.status)}</span>
+                      </div>
+                      <div class="muted small mt-8">${UI.esc(p.platform)} · Planned: ${UI.esc(p.scheduledDate || "Unscheduled")}</div>
+                      <div class="form-grid mt-8">
+                        <input type="text" placeholder="Reviewer name" value="Brand Lead" id="revName_${UI.esc(p.id)}" />
+                        <input type="text" placeholder="Reviewer comment..." id="revComment_${UI.esc(p.id)}" />
+                      </div>
+                      <div style="display:flex; gap:6px; flex-wrap:wrap; margin-top:8px;">
+                        <button type="button" class="btn btn-secondary btn-xs" data-app-act="In Review" data-post="${UI.esc(p.id)}">Submit for Review</button>
+                        <button type="button" class="btn btn-primary btn-xs" data-app-act="Approved" data-post="${UI.esc(p.id)}">Approve</button>
+                        <button type="button" class="btn btn-danger btn-xs" data-app-act="Changes Requested" data-post="${UI.esc(p.id)}">Request Changes</button>
+                      </div>
+                      ${hist.length > 0 ? `<div class="muted small mt-8">History (${hist.length}): ${hist.map((h) => `${UI.esc(h.decision)} (${UI.esc(h.reviewer)} · ${UI.esc((h.timestamp || "").slice(0, 10))}${h.comment ? ` — "${UI.esc(h.comment)}"` : ""})`).join(" → ")}</div>` : ""}
+                    </div>
+                  `;
+                }).join("")}
+              </div>`
+          }
         </div>
 
         <div class="card">
           <div class="card-head"><h2 class="card-title">Full Activity History (${logs.length})</h2><span class="badge badge-emerald">Timestamped</span></div>
-          <div class="table-wrap">
-            <table>
-              <thead><tr><th>Action</th><th>Actor</th><th>Time</th></tr></thead>
-              <tbody>
-                ${logs.map((l) => `
-                  <tr>
-                    <td>${l.action}</td>
-                    <td class="muted">${l.actor || "User"}</td>
-                    <td style="font-family:var(--font-mono); font-size:11px;">${(l.timestamp || l.createdAt || "").slice(0, 16).replace("T", " ")}</td>
-                  </tr>
-                `).join("")}
-              </tbody>
-            </table>
-          </div>
+          ${logs.length === 0
+            ? UI.renderEmptyState({ badge: "No Logs", title: "No activity recorded yet", description: "Creates, edits, approvals, and media uploads appear here." })
+            : `<div class="table-wrap">
+                <table>
+                  <thead><tr><th>Action</th><th>Actor</th><th>Time</th></tr></thead>
+                  <tbody>
+                    ${logs.map((l) => `
+                      <tr>
+                        <td>${UI.esc(l.action)}</td>
+                        <td class="muted">${UI.esc(l.actor || "User")}</td>
+                        <td style="font-family:var(--font-mono); font-size:11px;">${UI.esc((l.timestamp || l.createdAt || "").slice(0, 16).replace("T", " "))}</td>
+                      </tr>
+                    `).join("")}
+                  </tbody>
+                </table>
+              </div>`
+          }
         </div>
       </div>
     `;
@@ -1368,8 +1394,8 @@
       <div class="card" style="margin-bottom:16px; border-left:4px solid var(--amber);">
         <div class="card-head">
           <div>
-            <h2 class="card-title">${report.brandName} (${report.brandHandle}) — Performance Report</h2>
-            <div class="muted small">Reporting Period: ${report.reportingPeriod} · ${report.disclosure}</div>
+            <h2 class="card-title">${UI.esc(report.brandName)} (${UI.esc(report.brandHandle)}) — Performance Report</h2>
+            <div class="muted small">Reporting Period: ${UI.esc(report.reportingPeriod)} · ${UI.esc(report.disclosure)}</div>
           </div>
           ${brand.isDemo ? `<span class="badge badge-amber">DEMO / SIMULATED</span>` : `<span class="badge badge-emerald">LOCAL DATA</span>`}
         </div>
@@ -1401,13 +1427,13 @@
         <div class="card">
           <h3 class="card-title">Top-Performing Posts</h3>
           <div class="table-wrap"><table><thead><tr><th>Post / Date</th><th>Platform</th><th>Reach</th><th>Eng.</th><th>ER%</th></tr></thead><tbody>
-            ${dash.topPosts.map((p) => `<tr><td><strong>${p.title}</strong><div class="muted small">${p.source}</div></td><td>${p.platform}</td><td>${p.reach.toLocaleString("en-IN")}</td><td>${p.engagement}</td><td>${p.erByReach.toFixed(2)}%</td></tr>`).join("")}
+            ${dash.topPosts.map((p) => `<tr><td><strong>${UI.esc(p.title)}</strong><div class="muted small">${UI.esc(p.source)}</div></td><td>${UI.esc(p.platform)}</td><td>${p.reach.toLocaleString("en-IN")}</td><td>${p.engagement}</td><td>${p.erByReach.toFixed(2)}%</td></tr>`).join("")}
           </tbody></table></div>
         </div>
         <div class="card">
           <h3 class="card-title">Campaign Comparison &amp; Recommendations</h3>
           <div class="table-wrap"><table><thead><tr><th>Campaign</th><th>Objective</th><th>Reach</th><th>Eng.</th><th>ER%</th></tr></thead><tbody>
-            ${dash.campaignComparison.map((c) => `<tr><td><strong>${c.name}</strong></td><td>${c.objective}</td><td>${c.reach.toLocaleString("en-IN")}</td><td>${c.engagement}</td><td>${c.erByReach.toFixed(2)}%</td></tr>`).join("")}
+            ${dash.campaignComparison.map((c) => `<tr><td><strong>${UI.esc(c.name)}</strong></td><td>${UI.esc(c.objective)}</td><td>${c.reach.toLocaleString("en-IN")}</td><td>${c.engagement}</td><td>${c.erByReach.toFixed(2)}%</td></tr>`).join("")}
           </tbody></table></div>
           <div class="muted small mt-12"><strong>Recommendations:</strong> ${report.recommendations.join(" ")}</div>
         </div>
@@ -1543,13 +1569,13 @@
         <div class="card">
           <div class="card-head">
             <h3 class="card-title">Generated Ideas &amp; Templates</h3>
-            <span class="badge badge-amber">${res.providerLabel}</span>
+            <span class="badge badge-amber">${UI.esc(res.providerLabel)}</span>
           </div>
-          <p class="muted small"><strong>Platform Guidance (${platform} · Limit ${res.platformGuidance.limit} chars):</strong> ${res.platformGuidance.guidance}</p>
+          <p class="muted small"><strong>Platform Guidance (${UI.esc(platform)} · Limit ${res.platformGuidance.limit} chars):</strong> ${UI.esc(res.platformGuidance.guidance)}</p>
 
           <div class="mt-12">
             <strong>Content Ideas</strong>
-            <ul style="margin:6px 0 0; padding-left:18px; font-size:13px;">${res.ideas.map((i) => `<li>${i}</li>`).join("")}</ul>
+            <ul style="margin:6px 0 0; padding-left:18px; font-size:13px;">${res.ideas.map((i) => `<li>${UI.esc(i)}</li>`).join("")}</ul>
           </div>
 
           <div class="mt-12">
@@ -1557,8 +1583,11 @@
             <div style="display:flex; flex-direction:column; gap:8px; margin-top:6px;">
               ${res.variations.map((v, idx) => `
                 <div class="card" style="padding:10px; background:var(--surface-2);">
-                  <div style="font-size:12.5px;">${v}</div>
-                  <button type="button" class="btn btn-primary btn-xs mt-8" data-send-var="${idx}">Use in Content Studio →</button>
+                  <div style="font-size:12.5px;">${UI.esc(v)}</div>
+                  <div style="display:flex; gap:6px; flex-wrap:wrap; margin-top:8px;">
+                    <button type="button" class="btn btn-primary btn-xs" data-send-var="${idx}">Use in Content Studio →</button>
+                    <button type="button" class="btn btn-secondary btn-xs" data-copy-var="${idx}">Copy</button>
+                  </div>
                 </div>
               `).join("")}
             </div>
@@ -1571,6 +1600,12 @@
           </div>
         </div>
       `;
+
+      document.querySelectorAll("[data-copy-var]").forEach((b) => b.addEventListener("click", async () => {
+        const txt = res.variations[Number(b.dataset.copyVar)] || "";
+        try { await navigator.clipboard.writeText(txt); UI.toast("Copied caption variation"); }
+        catch { UI.toast("Clipboard unavailable"); }
+      }));
 
       document.querySelectorAll("[data-send-var]").forEach((b) => b.addEventListener("click", () => {
         pendingAssistantDraft = {
@@ -1590,11 +1625,11 @@
           <div class="card-head"><h2 class="card-title">Brief &amp; Assistant Controls</h2><span class="badge badge-violet">No API Keys Needed</span></div>
           <p class="muted small">Provider abstraction ready for future LLM endpoints. Currently running local rule-based templates (zero fake AI claims).</p>
           <form id="asstForm" class="form-grid mt-12">
-            <div class="field full"><label>Topic / Offer *</label><input type="text" id="asTopic" value="${topicDefault}" required /></div>
-            <div class="field"><label>Platform</label><select id="asPlat">${Object.keys(Assistant.PLATFORM_GUIDANCE).map((p) => `<option value="${p}">${p}</option>`).join("")}</select></div>
-            <div class="field"><label>Tone</label><select id="asTone">${Assistant.TONE_SUGGESTIONS.map((t) => `<option value="${t}">${t}</option>`).join("")}</select></div>
-            <div class="field"><label>Content Pillar</label><select id="asPillar">${Assistant.PILLAR_SUGGESTIONS.map((p) => `<option value="${p}">${p}</option>`).join("")}</select></div>
-            <div class="field"><label>Target Audience</label><input type="text" id="asAud" value="${brand?.audience || "D2C shoppers"}" /></div>
+            <div class="field full"><label>Topic / Offer *</label><input type="text" id="asTopic" value="${UI.esc(topicDefault)}" required /></div>
+            <div class="field"><label>Platform</label><select id="asPlat">${Object.keys(Assistant.PLATFORM_GUIDANCE).map((p) => `<option value="${UI.esc(p)}">${UI.esc(p)}</option>`).join("")}</select></div>
+            <div class="field"><label>Tone</label><select id="asTone">${Assistant.TONE_SUGGESTIONS.map((t) => `<option value="${UI.esc(t)}">${UI.esc(t)}</option>`).join("")}</select></div>
+            <div class="field"><label>Content Pillar</label><select id="asPillar">${Assistant.PILLAR_SUGGESTIONS.map((p) => `<option value="${UI.esc(p)}">${UI.esc(p)}</option>`).join("")}</select></div>
+            <div class="field"><label>Target Audience</label><input type="text" id="asAud" value="${UI.esc(brand?.audience || "D2C shoppers")}" /></div>
             <div class="field full"><button type="submit" class="btn btn-primary btn-sm">Generate Variations</button></div>
           </form>
         </div>
@@ -1647,7 +1682,7 @@
   async function renderSettings() {
     const counts = {};
     for (const s of db.stores) counts[s] = (await db.repos[s].list()).length;
-    const theme = DB.getThemePreference();
+    const theme = document.documentElement.getAttribute("data-theme") === "dark" ? "dark" : "light";
 
     const mediaItems = await db.repos.media.list();
     const mediaKb = mediaItems.reduce((sum, m) => sum + (Number(m.sizeKb) || 0), 0);
@@ -1690,7 +1725,7 @@
                         <button type="button" id="btnImportReplace" class="btn btn-danger btn-xs">Replace Workspace</button>
                       </div>
                     </div>`
-                  : `<div class="badge badge-rose">${backupPreviewState.error}</div>`)
+                  : `<div class="badge badge-rose">${UI.esc(backupPreviewState.error)}</div>`)
               : ""}
           </div>
         </div>
@@ -1868,7 +1903,7 @@
     $("searchInput").addEventListener("input", (e) => {
       searchQuery = e.target.value;
       const r = getRoute();
-      if (r === "dashboard" || r === "calendar" || r === "media" || r === "hashtags") renderRoute();
+      if (["dashboard", "calendar", "media", "hashtags", "competitors"].includes(r)) renderRoute();
     });
 
     $("btnThemeToggle").addEventListener("click", () => {
