@@ -33,7 +33,8 @@
     competitors: { title: "Competitor Tracker", sub: "Manual observation log & historical SVG comparison" },
     approvals: { title: "Approvals & Activity History", sub: "Local single-user review queue, comments & audit trail" },
     integrations: { title: "Platform Integration Readiness", sub: "API adapter architecture & backend OAuth requirements" },
-    settings: { title: "Settings, Backup & Storage", sub: "Theme, JSON backup/restore, storage quota & demo reset" }
+    settings: { title: "Settings, Backup & Storage", sub: "Theme, JSON backup/restore, storage quota & demo reset" },
+    help: { title: "Help, Docs & About", sub: "Getting started, local-first privacy, release notes & troubleshooting" }
   };
 
   let db = null;
@@ -103,6 +104,54 @@
   let labFormat = "all";
   let labFrom = "";
   let labTo = "";
+
+  // V0.9 Onboarding state
+  const ONBOARDING_KEY = "socialpulse_onboarding_v09";
+  let onboardingStepIdx = 0;
+  const ONBOARDING_STEPS = [
+    {
+      title: "1. Agency & Workspace Overview",
+      route: "#/agency",
+      body: "Monitor all clients, brands, scheduled posts, pending approvals, and upcoming deadlines from one local-first command center."
+    },
+    {
+      title: "2. Clients & Isolated Brands",
+      route: "#/clients",
+      body: "Create clients and link multiple brand workspaces. Each brand keeps its own voice, audience, content pillars, media, and analytics."
+    },
+    {
+      title: "3. Content Studio & Calendar",
+      route: "#/composer",
+      body: "Draft multi-version captions with live Content Quality Scoring, attach media, and drag-and-drop posts across Month, Week, or Day views."
+    },
+    {
+      title: "4. Advanced Analytics & Reports",
+      route: "#/analytics-pro",
+      body: "Track Reach, Engagement, Campaign ROI (CTR/CPC/CPA/ROAS), Content Lab comparisons, statistical anomalies, and export PDF/CSV reports."
+    },
+    {
+      title: "5. Local-First Privacy & Backups",
+      route: "#/settings",
+      body: "All data stays in your browser's IndexedDB. Export JSON backups anytime, or load/remove clearly labeled Demo records without touching your own work."
+    }
+  ];
+  const CONTEXT_TIPS = {
+    dashboard: "Tip: Use the top Client and Brand selectors to switch isolated workspaces.",
+    agency: "Tip: Demo records are tagged with DEMO badges and can be removed in Settings without affecting your own clients.",
+    clients: "Tip: Click any client to open their full 360° profile (brands, campaigns, calendar, reports).",
+    brands: "Tip: Define target audience and voice here—Content Studio and Content Quality Scoring use them automatically.",
+    composer: "Tip: Save multiple caption versions (V1, V2) and check the live 0–100 Quality Score before scheduling.",
+    calendar: "Tip: Drag any post chip to another date to reschedule it—Scheduled is a local planning status, not live auto-publishing.",
+    analytics: "Tip: Upload or paste CSVs to preview valid rows, duplicate skips, and invalid rows before saving.",
+    "analytics-pro": "Tip: Switch tabs to inspect Cross-Entity Comparisons, Campaign ROI, Growth, and OLS Trend Projections.",
+    reports: "Tip: Export print-ready PDFs or raw CSVs for any of the 6 report types."
+  };
+  function getOnboardingState() {
+    try { return localStorage.getItem(ONBOARDING_KEY) || "pending"; } catch { return "pending"; }
+  }
+  function setOnboardingState(val) {
+    try { localStorage.setItem(ONBOARDING_KEY, val); } catch {}
+  }
 
   const $ = (id) => document.getElementById(id);
 
@@ -2446,8 +2495,11 @@
           ${warnHtml}
           <div style="display:flex; gap:8px; flex-wrap:wrap; margin-top:14px;">
             <button type="button" id="btnSettingsTheme" class="btn btn-secondary btn-sm">Theme: ${theme === "dark" ? "Dark" : "Light"}</button>
+            <button type="button" id="btnRestartOnboarding" class="btn btn-secondary btn-sm">Restart Onboarding</button>
+            <button type="button" id="btnLoadDemoSafe" class="btn btn-secondary btn-sm">Load Demo Data (Safe)</button>
+            <button type="button" id="btnRemoveDemoOnly" class="btn btn-secondary btn-sm">Remove Demo Only</button>
             <button type="button" id="btnClearLogs" class="btn btn-secondary btn-sm">Clear Activity Logs</button>
-            <button type="button" id="btnResetDemo" class="btn btn-danger btn-sm">Reset Demo Data</button>
+            <button type="button" id="btnResetDemo" class="btn btn-danger btn-sm">Full Reset to Demo</button>
           </div>
           <div class="table-wrap mt-12"><table><thead><tr><th>Repository</th><th>Records</th></tr></thead><tbody>
             ${db.stores.map((s) => `<tr><td><code>${s}</code></td><td style="font-family:var(--font-mono);">${counts[s]}</td></tr>`).join("")}
@@ -2526,7 +2578,109 @@
       renderSettings();
       UI.toast(`Switched to ${next} mode`);
     });
+    $("btnRestartOnboarding")?.addEventListener("click", () => {
+      onboardingStepIdx = 0;
+      setOnboardingState("pending");
+      location.hash = "#/dashboard";
+      UI.toast("Onboarding tour restarted");
+    });
+
+    $("btnLoadDemoSafe")?.addEventListener("click", async () => {
+      await Demo.seedDemoData(db, { preserveExisting: true });
+      await renderBrandSelector();
+      UI.toast("Demo records loaded without removing your existing data");
+      renderSettings();
+    });
+
+    $("btnRemoveDemoOnly")?.addEventListener("click", async () => {
+      const ok = await UI.confirmDialog({
+        title: "Remove Demo Records Only?",
+        message: "Deletes only records marked as Demo while preserving all your own clients, brands, posts, campaigns, and analytics.",
+        confirmLabel: "Remove Demo Only",
+        danger: true
+      });
+      if (!ok) return;
+      const count = await Demo.removeDemoData(db);
+      await renderBrandSelector();
+      UI.toast(`Removed ${count} demo record(s); your data was preserved`);
+      renderSettings();
+    });
+
     $("btnResetDemo").addEventListener("click", handleResetDemo);
+  }
+
+  // --- V0.9: HELP, DOCS & ABOUT ---
+  async function renderHelp() {
+    const obState = getOnboardingState();
+    $("appContent").innerHTML = `
+      <div class="card" style="margin-bottom:16px; border-left:4px solid var(--amber);">
+        <div class="card-head">
+          <div>
+            <h2 class="card-title">About SocialPulse (V0.9 Beta)</h2>
+            <div class="muted small">Local-First Social Media Management &amp; Agency Intelligence Platform</div>
+          </div>
+          <span class="badge badge-emerald">Local-First · GitHub Pages</span>
+        </div>
+        <p class="small">
+          SocialPulse is a zero-backend workspace for managing multi-client social media operations: Brand Workspaces, Content Studio, Calendar scheduling, Media Library, Campaigns, Advanced Analytics, Content Performance Lab, Branded Reports, and JSON Backup/Restore.
+        </p>
+        <div style="display:flex; gap:8px; flex-wrap:wrap; margin-top:10px;">
+          <button type="button" id="btnHelpStartTour" class="btn btn-primary btn-sm">${obState === "pending" ? "Open Onboarding Tour" : "Restart Onboarding Tour"}</button>
+          <a href="#/analytics-pro" class="btn btn-secondary btn-sm">Open Advanced Analytics</a>
+          <a href="#/settings" class="btn btn-secondary btn-sm">Backup &amp; Demo Controls</a>
+        </div>
+      </div>
+
+      <div class="grid-2" style="margin-bottom:16px;">
+        <div class="card">
+          <h3 class="card-title">Getting Started &amp; Workflows</h3>
+          <ul class="small" style="padding-left:18px; margin:8px 0 0;">
+            <li><strong>1. Agency &amp; Clients:</strong> Use <code>#/agency</code> and <code>#/clients</code> to organize retainers and tasks.</li>
+            <li><strong>2. Brand Workspaces:</strong> Define voice, target audience, and content pillars in <code>#/brands</code>.</li>
+            <li><strong>3. Content Studio &amp; Calendar:</strong> Draft multi-version captions with live 0–100 quality scoring in <code>#/composer</code> and schedule visually in <code>#/calendar</code>.</li>
+            <li><strong>4. Analytics &amp; Reports:</strong> Log manual metrics or import CSVs in <code>#/analytics</code>, inspect ROI/anomalies/forecasts in <code>#/analytics-pro</code>, and export PDF/CSV reports in <code>#/reports</code>.</li>
+          </ul>
+        </div>
+        <div class="card">
+          <h3 class="card-title">Data Storage, Privacy &amp; Limitations</h3>
+          <ul class="small" style="padding-left:18px; margin:8px 0 0;">
+            <li><strong>100% Browser Storage:</strong> All records and uploaded media stay in your browser's <code>IndexedDB</code> and <code>localStorage</code>.</li>
+            <li><strong>No Cloud Sync or Server Auth:</strong> SocialPulse is local-first and does not currently provide remote synchronization or multi-user authentication.</li>
+            <li><strong>No Live Platform Publishing:</strong> <em>Scheduled</em> is a local planning status; no live social API tokens or auto-publishing are active.</li>
+            <li><strong>Demo Workspace Isolation:</strong> Demo records are tagged <code>DEMO</code> and can be safely loaded or removed in <code>#/settings</code> without affecting your own records.</li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-head"><h3 class="card-title">Release Notes &amp; Troubleshooting</h3><span class="badge badge-violet">v0.9.0</span></div>
+        <div class="grid-2">
+          <div>
+            <strong class="small">Version History</strong>
+            <ul class="muted small" style="padding-left:18px; margin:6px 0 0;">
+              <li><strong>V0.1–V0.4:</strong> IndexedDB core, Content Studio, Calendar, Media, Campaigns, Analytics, PWA.</li>
+              <li><strong>V0.5–V0.6:</strong> Content Quality Scoring, Best-Time Heatmap, Agency Clients, Tasks &amp; Reports.</li>
+              <li><strong>V0.7–V0.8:</strong> Cross-entity comparisons, ROI engine, OLS Forecasting, Security &amp; Rollback hardening.</li>
+              <li><strong>V0.9:</strong> First-time onboarding, contextual tips, non-destructive Demo Workspace, and Help/Docs hub.</li>
+            </ul>
+          </div>
+          <div>
+            <strong class="small">Troubleshooting Tips</strong>
+            <ul class="muted small" style="padding-left:18px; margin:6px 0 0;">
+              <li>If a CSV import flags invalid rows, verify dates use <code>YYYY-MM-DD</code> and Reach is non-negative.</li>
+              <li>Always export a <code>.json</code> backup in <code>#/settings</code> before clearing browser site data.</li>
+              <li>To clear only sample records while keeping your work, use <strong>Remove Demo Only</strong> in <code>#/settings</code>.</li>
+            </ul>
+          </div>
+        </div>
+      </div>
+    `;
+
+    $("btnHelpStartTour")?.addEventListener("click", () => {
+      onboardingStepIdx = 0;
+      setOnboardingState("pending");
+      location.hash = "#/dashboard";
+    });
   }
 
   // --- V0.6: 13. AGENCY DASHBOARD ---
@@ -3234,27 +3388,97 @@
     });
     $("sidebar").classList.remove("open");
 
-    if (route === "agency") return renderAgencyDashboard();
-    if (route === "clients") return renderClients();
-    if (route === "tasks") return renderTasks();
-    if (route === "reports") return renderReports();
-    if (route === "intelligence") return renderIntelligence();
-    if (route === "dashboard") return renderDashboard();
-    if (route === "brands") return renderBrands();
-    if (route === "composer") return renderComposer();
-    if (route === "assistant") return renderAssistant();
-    if (route === "calendar") return renderCalendar();
-    if (route === "media") return renderMedia();
-    if (route === "campaigns") return renderCampaigns();
-    if (route === "analytics") return renderAnalytics();
-    if (route === "analytics-pro") return renderAnalyticsPro();
-    if (route === "content-lab") return renderContentLab();
-    if (route === "hashtags") return renderHashtags();
-    if (route === "competitors") return renderCompetitors();
-    if (route === "approvals") return renderApprovals();
-    if (route === "integrations") return renderIntegrations();
-    if (route === "settings") return renderSettings();
-    return renderPlaceholder(route);
+    if (route === "agency") await renderAgencyDashboard();
+    else if (route === "clients") await renderClients();
+    else if (route === "tasks") await renderTasks();
+    else if (route === "reports") await renderReports();
+    else if (route === "intelligence") await renderIntelligence();
+    else if (route === "dashboard") await renderDashboard();
+    else if (route === "brands") await renderBrands();
+    else if (route === "composer") await renderComposer();
+    else if (route === "assistant") await renderAssistant();
+    else if (route === "calendar") await renderCalendar();
+    else if (route === "media") await renderMedia();
+    else if (route === "campaigns") await renderCampaigns();
+    else if (route === "analytics") await renderAnalytics();
+    else if (route === "analytics-pro") await renderAnalyticsPro();
+    else if (route === "content-lab") await renderContentLab();
+    else if (route === "hashtags") await renderHashtags();
+    else if (route === "competitors") await renderCompetitors();
+    else if (route === "approvals") await renderApprovals();
+    else if (route === "integrations") await renderIntegrations();
+    else if (route === "settings") await renderSettings();
+    else if (route === "help") await renderHelp();
+    else await renderPlaceholder(route);
+
+    mountOnboardingUi(route);
+  }
+
+  function mountOnboardingUi(route) {
+    if (route === "help") return;
+    const state = getOnboardingState();
+    const container = $("appContent");
+    if (!container) return;
+
+    const tip = CONTEXT_TIPS[route];
+    const tipHtml = tip && state === "pending"
+      ? `<div class="muted small" style="padding:8px 12px; margin-bottom:12px; background:var(--surface-2); border:1px solid var(--border); border-radius:8px;">${UI.esc(tip)}</div>`
+      : "";
+
+    if (state !== "pending") return;
+
+    const step = ONBOARDING_STEPS[onboardingStepIdx] || ONBOARDING_STEPS[0];
+    const banner = document.createElement("div");
+    banner.id = "spOnboardingBanner";
+    banner.className = "no-print";
+    banner.innerHTML = `
+      <div class="card" style="margin-bottom:12px; border-left:4px solid var(--violet);">
+        <div class="card-head">
+          <div>
+            <span class="badge badge-violet">Welcome Tour · Step ${onboardingStepIdx + 1}/${ONBOARDING_STEPS.length}</span>
+            <h3 class="card-title mt-8">${UI.esc(step.title)}</h3>
+          </div>
+          <button type="button" id="btnObSkip" class="btn btn-secondary btn-xs">Skip Tour</button>
+        </div>
+        <p class="small">${UI.esc(step.body)}</p>
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; margin-top:10px;">
+          <div style="display:flex; gap:8px;">
+            <a href="${UI.esc(step.route)}" class="btn btn-secondary btn-xs">Open Section</a>
+            <a href="#/help" class="btn btn-secondary btn-xs">Read Docs</a>
+          </div>
+          <div style="display:flex; gap:8px;">
+            ${onboardingStepIdx > 0 ? `<button type="button" id="btnObPrev" class="btn btn-secondary btn-xs">Previous</button>` : ""}
+            ${onboardingStepIdx < ONBOARDING_STEPS.length - 1
+              ? `<button type="button" id="btnObNext" class="btn btn-primary btn-xs">Next Step</button>`
+              : `<button type="button" id="btnObDone" class="btn btn-primary btn-xs">Complete Onboarding</button>`
+            }
+          </div>
+        </div>
+      </div>
+      ${tipHtml}
+    `;
+    container.prepend(banner);
+
+    $("btnObSkip")?.addEventListener("click", () => {
+      setOnboardingState("skipped");
+      banner.remove();
+      UI.toast("Onboarding skipped — restart anytime in Settings or Help");
+    });
+    $("btnObDone")?.addEventListener("click", () => {
+      setOnboardingState("completed");
+      banner.remove();
+      UI.toast("Onboarding completed!");
+    });
+    $("btnObPrev")?.addEventListener("click", () => {
+      onboardingStepIdx = Math.max(0, onboardingStepIdx - 1);
+      banner.remove();
+      mountOnboardingUi(route);
+    });
+    $("btnObNext")?.addEventListener("click", () => {
+      onboardingStepIdx = Math.min(ONBOARDING_STEPS.length - 1, onboardingStepIdx + 1);
+      banner.remove();
+      mountOnboardingUi(route);
+    });
   }
 
   async function boot() {

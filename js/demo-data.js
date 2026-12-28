@@ -7,8 +7,32 @@
 })(typeof self !== "undefined" ? self : this, function () {
   "use strict";
 
-  async function seedDemoData(db) {
-    await db.clearAll();
+  async function upsertDemo(repo, record) {
+    const existing = await repo.get(record.id);
+    if (existing) return existing;
+    return repo.create(record);
+  }
+
+  async function removeDemoData(db) {
+    let removed = 0;
+    for (const storeName of db.stores) {
+      const rows = await db.repos[storeName].list();
+      for (const r of rows) {
+        if (r.isDemo === true || /_demo$/.test(String(r.id || "")) || /demo/i.test(String(r.source || ""))) {
+          await db.repos[storeName].delete(r.id);
+          removed++;
+        }
+      }
+    }
+    return removed;
+  }
+
+  async function seedDemoData(db, { preserveExisting = false } = {}) {
+    if (preserveExisting) {
+      await removeDemoData(db);
+    } else {
+      await db.clearAll();
+    }
 
     const cl1 = await db.repos.clients.create({
       id: "client_kora_demo",
@@ -244,5 +268,5 @@
     });
   }
 
-  return { seedDemoData };
+  return { seedDemoData, removeDemoData };
 });
