@@ -84,7 +84,7 @@ test("V0.8 Performance: V7 analytics handles 1,000+ rows cleanly without NaN or 
 test("V0.8 Deployment: sw.js uses versioned cache name, network-first, and relative GitHub Pages paths", () => {
   const swPath = path.join(__dirname, "..", "sw.js");
   const sw = fs.readFileSync(swPath, "utf8");
-  assert.ok(/socialpulse-shell-v0\.\d+\.\d+/.test(sw));
+  assert.ok(/socialpulse-shell-v\d+\.\d+\.\d+/.test(sw));
   assert.ok(sw.includes("./js/analytics-v7.js"));
   assert.ok(sw.includes("fetch(event.request)"));
   assert.ok(sw.includes("caches.match(event.request)"));

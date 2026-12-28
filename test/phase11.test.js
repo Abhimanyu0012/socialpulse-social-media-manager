@@ -38,12 +38,12 @@ test("V0.9 Demo Workspace: removeDemoData deletes only demo records and keeps us
   assert.equal(brands[0].id, "user_brand_2");
 });
 
-test("V0.9 Docs & SW: README documents local-first privacy/limitations and sw.js is at v0.9.0", () => {
+test("V0.9 Docs & SW: README documents local-first privacy/limitations and sw.js is versioned", () => {
   const readme = fs.readFileSync(path.join(__dirname, "..", "README.md"), "utf8");
   const sw = fs.readFileSync(path.join(__dirname, "..", "sw.js"), "utf8");
 
   assert.ok(/local-first/i.test(readme));
   assert.ok(/No Remote Sync/i.test(readme));
   assert.ok(/No Live Platform Publishing/i.test(readme));
-  assert.ok(sw.includes("socialpulse-shell-v0.9.0"));
+  assert.ok(/socialpulse-shell-v\d+\.\d+\.\d+/.test(sw));
 });

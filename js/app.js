@@ -2616,17 +2616,19 @@
       <div class="card" style="margin-bottom:16px; border-left:4px solid var(--amber);">
         <div class="card-head">
           <div>
-            <h2 class="card-title">About SocialPulse (V0.9 Beta)</h2>
+            <span class="badge badge-amber">Official Release · V1.0.0</span>
+            <h2 class="card-title mt-8">About SocialPulse (V1.0.0)</h2>
             <div class="muted small">Local-First Social Media Management &amp; Agency Intelligence Platform</div>
           </div>
           <span class="badge badge-emerald">Local-First · GitHub Pages</span>
         </div>
         <p class="small">
-          SocialPulse is a zero-backend workspace for managing multi-client social media operations: Brand Workspaces, Content Studio, Calendar scheduling, Media Library, Campaigns, Advanced Analytics, Content Performance Lab, Branded Reports, and JSON Backup/Restore.
+          SocialPulse V1.0.0 brings agency-grade social media planning, multi-brand isolation, content quality scoring, campaign ROI analytics, statistical anomaly detection, and client-ready PDF/CSV reporting into a zero-backend browser workspace.
         </p>
         <div style="display:flex; gap:8px; flex-wrap:wrap; margin-top:10px;">
           <button type="button" id="btnHelpStartTour" class="btn btn-primary btn-sm">${obState === "pending" ? "Open Onboarding Tour" : "Restart Onboarding Tour"}</button>
-          <a href="#/analytics-pro" class="btn btn-secondary btn-sm">Open Advanced Analytics</a>
+          <a href="#/agency" class="btn btn-secondary btn-sm">Agency Overview</a>
+          <a href="#/analytics-pro" class="btn btn-secondary btn-sm">Advanced Analytics</a>
           <a href="#/settings" class="btn btn-secondary btn-sm">Backup &amp; Demo Controls</a>
         </div>
       </div>
@@ -2653,7 +2655,7 @@
       </div>
 
       <div class="card">
-        <div class="card-head"><h3 class="card-title">Release Notes &amp; Troubleshooting</h3><span class="badge badge-violet">v0.9.0</span></div>
+        <div class="card-head"><h3 class="card-title">Release Notes &amp; Troubleshooting</h3><span class="badge badge-violet">v1.0.0</span></div>
         <div class="grid-2">
           <div>
             <strong class="small">Version History</strong>
@@ -2661,7 +2663,7 @@
               <li><strong>V0.1–V0.4:</strong> IndexedDB core, Content Studio, Calendar, Media, Campaigns, Analytics, PWA.</li>
               <li><strong>V0.5–V0.6:</strong> Content Quality Scoring, Best-Time Heatmap, Agency Clients, Tasks &amp; Reports.</li>
               <li><strong>V0.7–V0.8:</strong> Cross-entity comparisons, ROI engine, OLS Forecasting, Security &amp; Rollback hardening.</li>
-              <li><strong>V0.9:</strong> First-time onboarding, contextual tips, non-destructive Demo Workspace, and Help/Docs hub.</li>
+              <li><strong>V0.9–V1.0.0:</strong> First-time onboarding, safe Demo Workspace isolation, Help/Docs hub &amp; Official V1.0.0 launch.</li>
             </ul>
           </div>
           <div>
