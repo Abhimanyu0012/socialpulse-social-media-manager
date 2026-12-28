@@ -21,7 +21,9 @@ const STATIC_SHELL = [
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => cache.addAll(STATIC_SHELL))
+    caches.open(CACHE_NAME)
+      .then((cache) => cache.addAll(STATIC_SHELL.map((u) => new Request(u, { cache: "reload" }))))
+      .then(() => self.skipWaiting())
   );
 });
 

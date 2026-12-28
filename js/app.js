@@ -3564,16 +3564,23 @@
     window.addEventListener("online", syncNet);
     window.addEventListener("offline", syncNet);
 
-    // Safe PWA Service Worker registration
+    // Safe PWA Service Worker registration with stale-cache protection
     if ("serviceWorker" in navigator) {
-      navigator.serviceWorker.register("./sw.js").then((reg) => {
+      let reloadingSw = false;
+      navigator.serviceWorker.addEventListener("controllerchange", () => {
+        if (reloadingSw) return;
+        reloadingSw = true;
+        location.reload();
+      });
+      navigator.serviceWorker.register("./sw.js", { updateViaCache: "none" }).then((reg) => {
+        reg.update().catch(() => {});
         reg.addEventListener("updatefound", () => {
           const nw = reg.installing;
           if (!nw) return;
           nw.addEventListener("statechange", () => {
             if (nw.state === "installed" && navigator.serviceWorker.controller) {
               nw.postMessage({ type: "SKIP_WAITING" });
-              UI.toast("App shell updated — refresh for latest version");
+              UI.toast("App shell updated to V1.0.0 — reloading…");
             }
           });
         });
