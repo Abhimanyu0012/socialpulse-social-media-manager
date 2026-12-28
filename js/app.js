@@ -4,6 +4,7 @@
   const DB = window.SocialPulseDB;
   const Core = window.SocialPulseCore;
   const Analytics = window.SocialPulseAnalytics;
+  const AnalyticsV7 = window.SocialPulseAnalyticsV7;
   const Assistant = window.SocialPulseAssistant;
   const Backup = window.SocialPulseBackup;
   const Integrations = window.SocialPulseIntegrations;
@@ -24,6 +25,8 @@
     media: { title: "Media Library", sub: "IndexedDB asset vault with tags, folders & previews" },
     campaigns: { title: "Campaign Manager", sub: "Objectives, budgets, themes & planned vs. actual performance" },
     analytics: { title: "Analytics & Reporting", sub: "Verified KPI definitions, manual entry, CSV import & branded PDF/CSV reports" },
+    "analytics-pro": { title: "Advanced Analytics", sub: "Cross-client comparisons, campaign ROI, growth trends, anomalies & forecasting" },
+    "content-lab": { title: "Content Performance Lab", sub: "Format, pillar, platform & correlation analysis from logged metrics" },
     reports: { title: "Agency Reports", sub: "Client, brand, monthly, campaign & content reports with PDF/CSV export" },
     intelligence: { title: "Marketing Intelligence", sub: "Evidence-backed optimization recommendations" },
     hashtags: { title: "Hashtag Studio", sub: "Reusable niche & platform hashtag collections (no invented popularity)" },
@@ -80,6 +83,26 @@
   let anDateFrom = "";
   let anDateTo = "";
   let csvPreviewState = null;
+
+  // V0.7 Advanced Analytics & Content Lab state
+  let anProTab = "overview";
+  let anProClient = "all";
+  let anProBrand = "all";
+  let anProPlatform = "all";
+  let anProCampaign = "all";
+  let anProFrom = "";
+  let anProTo = "";
+  let anProCompare = "auto";
+  let anProGroupBy = "brand";
+  let anProGranularity = "daily";
+  let anProForecastMetric = "engagement";
+  let labClient = "all";
+  let labBrand = "all";
+  let labPlatform = "all";
+  let labCampaign = "all";
+  let labFormat = "all";
+  let labFrom = "";
+  let labTo = "";
 
   const $ = (id) => document.getElementById(id);
 
@@ -1712,13 +1735,18 @@
             <div class="field"><label>Saves</label><input type="text" id="amSaves" value="45" /></div>
             <div class="field"><label>Followers</label><input type="text" id="amFoll" value="12520" /></div>
             <div class="field"><label>Link Clicks / Video Views</label><input type="text" id="amClicks" value="40" /></div>
+            <div class="field"><label>Campaign (Optional)</label><select id="amCamp"><option value="">Unassigned</option>${campaigns.map((c) => `<option value="${UI.esc(c.id)}">${UI.esc(c.name)}</option>`).join("")}</select></div>
+            <div class="field"><label>Ad Spend (Optional ₹)</label><input type="text" id="amSpend" value="0" /></div>
+            <div class="field"><label>Conversions (Optional)</label><input type="text" id="amConv" value="0" /></div>
+            <div class="field"><label>Revenue (Optional ₹)</label><input type="text" id="amRev" placeholder="Leave blank if N/A" /></div>
             <div class="field full"><button type="submit" class="btn btn-primary btn-sm">Add Analytics Record</button></div>
           </form>
         </div>
 
         <div class="card">
           <div class="card-head"><h3 class="card-title">Structured CSV Import (Safe Non-Overwrite)</h3><span class="badge badge-violet">Preview &amp; Map</span></div>
-          <p class="muted small">Upload or paste CSV (<code>Date,Platform,Post,Reach,Impressions,Likes,Comments,Shares,Saves,Followers</code>).</p>
+          <p class="muted small">Upload or paste CSV (<code>Date,Platform,Post,Reach,Impressions,Likes,Comments,Shares,Saves,Followers,Clicks,Spend,Conversions,Revenue</code>).</p>
+          <div class="field mt-8"><label>Associate Imported Rows With Campaign (Optional)</label><select id="anCsvCamp"><option value="">None / Unassigned</option>${campaigns.map((c) => `<option value="${UI.esc(c.id)}">${UI.esc(c.name)}</option>`).join("")}</select></div>
           <input type="file" id="anCsvFile" accept=".csv,text/csv" class="mt-8" />
           <textarea id="anCsvText" rows="4" class="mt-8" placeholder="Date,Platform,Post,Reach,Impressions,Likes,Comments,Shares,Saves,Followers&#10;2026-12-28,Instagram Reels,Year End Reel,14000,16500,450,35,60,120,12580"></textarea>
           <div style="display:flex; gap:8px; margin-top:8px;">
@@ -1728,8 +1756,8 @@
           <div id="anCsvSummary" class="muted small mt-8">
             ${csvPreviewState
               ? (csvPreviewState.error
-                  ? `<span style="color:var(--rose);">${csvPreviewState.error}</span>`
-                  : `Valid: <strong>${csvPreviewState.validRows.length}</strong> · Duplicates skipped: <strong>${csvPreviewState.duplicates.length}</strong> · Invalid rows: <strong>${csvPreviewState.invalidRows.length}</strong>`)
+                  ? `<span style="color:var(--rose);">${UI.esc(csvPreviewState.error)}</span>`
+                  : `Valid: <strong>${csvPreviewState.validRows.length}</strong> · Duplicates skipped: <strong>${csvPreviewState.duplicates.length}</strong> · Invalid rows: <strong>${csvPreviewState.invalidRows.length}</strong>${csvPreviewState.invalidRows.length ? `<div class="mt-8" style="color:var(--rose);">${csvPreviewState.invalidRows.slice(0, 4).map((ir) => `Row ${ir.rowNum}: ${UI.esc(ir.reason)}`).join("<br>")}</div>` : ""}`)
               : ""}
           </div>
         </div>
@@ -1769,7 +1797,11 @@
         shares: Number($("amShares").value) || 0,
         saves: Number($("amSaves").value) || 0,
         followers: Number($("amFoll").value) || 0,
-        linkClicks: Number($("amClicks").value) || 0
+        linkClicks: Number($("amClicks").value) || 0,
+        campaignId: $("amCamp")?.value || "",
+        spend: Number($("amSpend")?.value) || 0,
+        conversions: Number($("amConv")?.value) || 0,
+        revenue: $("amRev")?.value !== "" && $("amRev")?.value !== undefined ? Number($("amRev").value) : undefined
       });
       await Core.logActivity(db, { brandId: brand.id, action: `Logged manual analytics (${$("amDate").value})`, category: "analytics" });
       UI.toast("Added analytics record");
@@ -1795,14 +1827,382 @@
 
     $("btnCommitAnCsv")?.addEventListener("click", async () => {
       if (!csvPreviewState || !csvPreviewState.validRows.length) return;
+      const campId = $("anCsvCamp")?.value || "";
       for (const row of csvPreviewState.validRows) {
-        await db.repos.analytics.create({ ...row, brandId: brand.id });
+        await db.repos.analytics.create({ ...row, brandId: brand.id, campaignId: campId || row.campaignId || "" });
       }
       await Core.logActivity(db, { brandId: brand.id, action: `Imported ${csvPreviewState.validRows.length} analytics CSV rows`, category: "analytics" });
       UI.toast(`Imported ${csvPreviewState.validRows.length} rows (skipped ${csvPreviewState.duplicates.length} duplicates)`);
       csvPreviewState = null;
       renderAnalytics();
     });
+  }
+
+  function renderForecastSvg(fc) {
+    if (!fc || !fc.canForecast) {
+      return UI.renderEmptyState({
+        badge: "Insufficient History",
+        title: "Forecast Unavailable",
+        description: fc?.reason || "At least 4 historical time periods are required."
+      });
+    }
+    const allPts = [...fc.historical, ...fc.forecast];
+    const w = 520;
+    const h = 150;
+    const pad = 22;
+    const maxV = Math.max(1, ...allPts.map((p) => p.value));
+    const stepX = allPts.length > 1 ? (w - pad * 2) / (allPts.length - 1) : 0;
+    const coords = allPts.map((p, i) => ({
+      x: pad + i * stepX,
+      y: h - pad - (p.value / maxV) * (h - pad * 2),
+      ...p
+    }));
+    const histCoords = coords.filter((c) => !c.isForecast);
+    const fcCoords = [histCoords[histCoords.length - 1], ...coords.filter((c) => c.isForecast)];
+    const histPath = histCoords.map((c, i) => `${i === 0 ? "M" : "L"}${c.x.toFixed(1)},${c.y.toFixed(1)}`).join(" ");
+    const fcPath = fcCoords.map((c, i) => `${i === 0 ? "M" : "L"}${c.x.toFixed(1)},${c.y.toFixed(1)}`).join(" ");
+    return `
+      <svg viewBox="0 0 ${w} ${h}" style="width:100%; height:auto; display:block;" role="img" aria-label="Historical vs forecast trend">
+        <path d="${histPath}" fill="none" stroke="var(--amber)" stroke-width="2.5" stroke-linecap="round" />
+        <path d="${fcPath}" fill="none" stroke="var(--violet)" stroke-width="2.5" stroke-dasharray="6 4" stroke-linecap="round" />
+        ${coords.map((c) => `<circle cx="${c.x.toFixed(1)}" cy="${c.y.toFixed(1)}" r="3.5" fill="${c.isForecast ? "var(--violet)" : "var(--amber)"}"><title>${UI.esc(c.label)}: ${c.value}</title></circle>`).join("")}
+      </svg>
+      <div class="muted small mt-8">
+        <span class="badge badge-amber">Historical (${fc.historical.length})</span>
+        <span class="badge badge-violet">Projected (${fc.forecast.length})</span>
+        Slope: <strong>${fc.slope >= 0 ? "+" : ""}${fc.slope}/period</strong> · R²: <strong>${fc.rSquared}</strong> (${UI.esc(fc.confidenceLabel)})
+      </div>
+      <div class="muted small mt-8">${UI.esc(fc.methodology)}</div>
+    `;
+  }
+
+  // --- V0.7: ADVANCED ANALYTICS DASHBOARD ---
+  async function renderAnalyticsPro() {
+    const [clients, brands, campaigns, analytics] = await Promise.all([
+      db.repos.clients.list(),
+      db.repos.brands.list(),
+      db.repos.campaigns.list(),
+      db.repos.analytics.list()
+    ]);
+
+    const scopedBrandsForSelect = anProClient !== "all" ? Agency.getBrandsForClient(brands, anProClient) : brands;
+    const dash = AnalyticsV7.computeAdvancedDashboard({
+      clients,
+      brands,
+      campaigns,
+      analytics,
+      filters: {
+        clientId: anProClient,
+        brandId: anProBrand,
+        platform: anProPlatform,
+        campaignId: anProCampaign,
+        dateFrom: anProFrom,
+        dateTo: anProTo,
+        comparePreset: anProCompare
+      }
+    });
+    const quality = AnalyticsV7.auditAnalyticsDataQuality(dash.scopedRows);
+    const k = dash.kpis;
+    const cmpList = AnalyticsV7.compareEntities({ clients, brands, campaigns, analytics: dash.scopedRows, groupBy: anProGroupBy, dateFrom: anProFrom, dateTo: anProTo });
+    const roiList = AnalyticsV7.computeCampaignRoi(campaigns, analytics, { brandId: anProBrand !== "all" ? anProBrand : "", dateFrom: anProFrom, dateTo: anProTo });
+    const growth = AnalyticsV7.computeGrowthSeries(analytics, {
+      granularity: anProGranularity,
+      brandId: anProBrand !== "all" ? anProBrand : "",
+      clientId: anProClient !== "all" ? anProClient : "",
+      platform: anProPlatform,
+      dateFrom: anProFrom,
+      dateTo: anProTo,
+      brands,
+      clients
+    });
+    const anomalies = AnalyticsV7.detectAnomalies(analytics, {
+      brandId: anProBrand !== "all" ? anProBrand : "",
+      platform: anProPlatform,
+      campaignId: anProCampaign,
+      dateFrom: anProFrom,
+      dateTo: anProTo
+    });
+    const forecast = AnalyticsV7.forecastMetricTrend(growth.series, { metric: anProForecastMetric, horizonPeriods: 3 });
+
+    const fmtDelta = (val, suffix = "%") => {
+      if (val === null || val === undefined) return "N/A";
+      return `${val >= 0 ? "+" : ""}${val.toFixed(1)}${suffix}`;
+    };
+
+    const tabs = [
+      { id: "overview", label: "Overview & Trends" },
+      { id: "compare", label: "Client / Brand Compare" },
+      { id: "roi", label: "Campaign ROI" },
+      { id: "growth", label: "Audience & Growth" },
+      { id: "anomalies", label: "Anomalies & Forecast" }
+    ];
+
+    $("appContent").innerHTML = `
+      <div class="card" style="margin-bottom:14px;">
+        <div style="display:flex; justify-content:space-between; align-items:flex-end; gap:10px; flex-wrap:wrap;">
+          <div style="display:flex; gap:10px; flex-wrap:wrap;">
+            <div class="field"><label>Client</label><select id="apClient" style="width:155px;"><option value="all">All Clients</option>${clients.map((c) => `<option value="${UI.esc(c.id)}" ${anProClient === c.id ? "selected" : ""}>${UI.esc(c.name)}</option>`).join("")}</select></div>
+            <div class="field"><label>Brand</label><select id="apBrand" style="width:155px;"><option value="all">All Brands</option>${scopedBrandsForSelect.map((b) => `<option value="${UI.esc(b.id)}" ${anProBrand === b.id ? "selected" : ""}>${UI.esc(b.name)}</option>`).join("")}</select></div>
+            <div class="field"><label>Platform</label><select id="apPlat" style="width:145px;"><option value="all">All Platforms</option>${Object.keys(Core.PLATFORM_LIMITS).map((pl) => `<option value="${pl}" ${anProPlatform === pl ? "selected" : ""}>${pl}</option>`).join("")}</select></div>
+            <div class="field"><label>Campaign</label><select id="apCamp" style="width:155px;"><option value="all">All Campaigns</option>${campaigns.map((c) => `<option value="${UI.esc(c.id)}" ${anProCampaign === c.id ? "selected" : ""}>${UI.esc(c.name)}</option>`).join("")}</select></div>
+            <div class="field"><label>From</label><input type="date" id="apFrom" value="${UI.esc(anProFrom)}" style="width:134px;" /></div>
+            <div class="field"><label>To</label><input type="date" id="apTo" value="${UI.esc(anProTo)}" style="width:134px;" /></div>
+            <div class="field"><label>Compare</label><select id="apCmp" style="width:135px;">
+              <option value="auto" ${anProCompare === "auto" ? "selected" : ""}>Matching Period</option>
+              <option value="prev7" ${anProCompare === "prev7" ? "selected" : ""}>Prev 7 Days</option>
+              <option value="prev30" ${anProCompare === "prev30" ? "selected" : ""}>Prev 30 Days</option>
+              <option value="prev90" ${anProCompare === "prev90" ? "selected" : ""}>Prev 90 Days</option>
+            </select></div>
+          </div>
+          <div style="display:flex; gap:8px;">
+            <a href="#/analytics" class="btn btn-secondary btn-sm">Log / Import Data</a>
+            <a href="#/reports" class="btn btn-primary btn-sm">Open Reports</a>
+          </div>
+        </div>
+        <div class="muted small mt-12" style="display:flex; gap:10px; flex-wrap:wrap; align-items:center;">
+          <strong>Source Transparency (${quality.totalRows} rows):</strong>
+          <span class="badge badge-emerald">Manual: ${quality.sources.manualCount}</span>
+          <span class="badge badge-violet">Imported: ${quality.sources.importedCount}</span>
+          <span class="badge badge-amber">Demo/Estimated: ${quality.sources.demoCount}</span>
+          <span>Latest snapshot: <strong>${UI.esc(quality.latestDate)}</strong></span>
+          <span>Missing clicks: <strong>${quality.gaps.missingClicks}</strong> · Missing followers: <strong>${quality.gaps.missingFollowers}</strong></span>
+        </div>
+      </div>
+
+      <div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:14px;">
+        ${tabs.map((t) => `<button type="button" class="btn btn-sm ${anProTab === t.id ? "btn-primary" : "btn-secondary"}" data-ap-tab="${t.id}">${t.label}</button>`).join("")}
+      </div>
+
+      <div class="grid-4" style="margin-bottom:14px;">
+        <div class="kpi-card"><span class="kpi-label">Total Reach</span><span class="kpi-val">${k.totalReach.toLocaleString("en-IN")}</span><span class="kpi-sub">Impr: ${k.totalImpressions.toLocaleString("en-IN")}${dash.previousPeriod?.available ? ` · Δ ${fmtDelta(dash.previousPeriod.deltas.reachPct)}` : ""}</span></div>
+        <div class="kpi-card"><span class="kpi-label">Engagement &amp; ER</span><span class="kpi-val">${k.totalEngagement.toLocaleString("en-IN")}</span><span class="kpi-sub">ER by Reach: ${k.avgErByReach.toFixed(2)}%${dash.previousPeriod?.available ? ` · Δ ${fmtDelta(dash.previousPeriod.deltas.erDelta, " pts")}` : ""}</span></div>
+        <div class="kpi-card"><span class="kpi-label">Clicks &amp; Conversions</span><span class="kpi-val">${k.totalClicks.toLocaleString("en-IN")}</span><span class="kpi-sub">Conv: ${k.totalConversions} · Spend: ₹${k.totalSpend.toLocaleString("en-IN")}</span></div>
+        <div class="kpi-card"><span class="kpi-label">Follower Growth</span><span class="kpi-val">${k.followerGrowth === null ? "N/A" : `${k.followerGrowth >= 0 ? "+" : ""}${k.followerGrowth.toLocaleString("en-IN")}`}</span><span class="kpi-sub">${dash.previousPeriod ? (dash.previousPeriod.available ? `vs ${dash.previousPeriod.range}` : dash.previousPeriod.reason) : "Select dates for period Δ"}</span></div>
+      </div>
+
+      ${anProTab === "overview" ? `
+        <div class="grid-2" style="margin-bottom:14px;">
+          <div class="card"><div class="card-head"><h3 class="card-title">Reach Trend</h3><span class="badge badge-amber">Measured / Logged</span></div>${renderTrendSvg(dash.trendSeries, "reach", "#18181B", "Advanced reach trend")}</div>
+          <div class="card"><div class="card-head"><h3 class="card-title">Engagement Trend</h3><span class="badge badge-violet">Likes + Comm + Shares + Saves</span></div>${renderTrendSvg(dash.trendSeries, "engagement", "#6D28D9", "Advanced engagement trend")}</div>
+        </div>
+        <div class="card">
+          <div class="card-head"><h3 class="card-title">Platform Breakdown</h3><span class="muted small">Consistent ER = Engagement / Reach × 100</span></div>
+          ${dash.platformBreakdown.length === 0 ? UI.renderEmptyState({ badge: "Empty", title: "No analytics rows in scope", description: "Adjust filters or log analytics records." }) : `
+            <div class="table-wrap"><table><thead><tr><th>Platform</th><th>Rows</th><th>Reach</th><th>Impressions</th><th>Engagement</th><th>ER%</th><th>Clicks</th><th>Conversions</th></tr></thead><tbody>
+              ${dash.platformBreakdown.map((p) => `<tr><td><strong>${UI.esc(p.platform)}</strong></td><td>${p.count}</td><td>${p.reach.toLocaleString("en-IN")}</td><td>${p.impressions.toLocaleString("en-IN")}</td><td>${p.engagement.toLocaleString("en-IN")}</td><td>${p.erByReach.toFixed(2)}%</td><td>${p.clicks.toLocaleString("en-IN")}</td><td>${p.conversions}</td></tr>`).join("")}
+            </tbody></table></div>
+          `}
+        </div>
+      ` : ""}
+
+      ${anProTab === "compare" ? `
+        <div class="card">
+          <div class="card-head">
+            <h3 class="card-title">Cross-Entity Comparison</h3>
+            <select id="apGroupBy" style="width:165px;">
+              <option value="brand" ${anProGroupBy === "brand" ? "selected" : ""}>Compare Brands</option>
+              <option value="client" ${anProGroupBy === "client" ? "selected" : ""}>Compare Clients</option>
+              <option value="platform" ${anProGroupBy === "platform" ? "selected" : ""}>Compare Platforms</option>
+              <option value="campaign" ${anProGroupBy === "campaign" ? "selected" : ""}>Compare Campaigns</option>
+            </select>
+          </div>
+          ${cmpList.length === 0 ? UI.renderEmptyState({ badge: "Empty", title: "No entities to compare", description: "Log or import analytics rows first." }) : `
+            <div class="table-wrap"><table><thead><tr><th>Entity</th><th>Rows</th><th>Reach</th><th>Impr.</th><th>Eng.</th><th>ER%</th><th>Clicks</th><th>Conv.</th><th>Follower Δ</th><th>Comparability</th></tr></thead><tbody>
+              ${cmpList.map((e) => `<tr><td><strong>${UI.esc(e.label)}</strong> ${e.isDemo ? `<span class="badge badge-amber">DEMO</span>` : ""}</td><td>${e.rows.length}</td><td>${e.reach.toLocaleString("en-IN")}</td><td>${e.impressions.toLocaleString("en-IN")}</td><td>${e.engagement.toLocaleString("en-IN")}</td><td>${e.erByReach.toFixed(2)}%</td><td>${e.clicks}</td><td>${e.conversions}</td><td>${e.followerGrowth === null ? "N/A" : `${e.followerGrowth >= 0 ? "+" : ""}${e.followerGrowth}`}</td><td><span class="badge ${e.comparable && e.missingFields.length === 0 ? "badge-emerald" : "badge-amber"}">${UI.esc(e.comparabilityNote)}</span></td></tr>`).join("")}
+            </tbody></table></div>
+          `}
+        </div>
+      ` : ""}
+
+      ${anProTab === "roi" ? `
+        <div class="card">
+          <div class="card-head"><h3 class="card-title">Campaign ROI Intelligence</h3><span class="muted small">Zero-denominator protected · CTR, CPC, Conv Rate, CPA, ROAS</span></div>
+          ${roiList.length === 0 ? UI.renderEmptyState({ badge: "Empty", title: "No campaigns found", description: "Create a campaign in Campaign Manager and associate analytics rows." }) : `
+            <div class="table-wrap"><table><thead><tr><th>Campaign</th><th>Budget</th><th>Spend</th><th>Util%</th><th>Impr.</th><th>Clicks</th><th>CTR%</th><th>CPC</th><th>Conv.</th><th>Conv Rate</th><th>CPA</th><th>ROAS</th><th>Source</th></tr></thead><tbody>
+              ${roiList.map((c) => `<tr>
+                <td><strong>${UI.esc(c.name)}</strong><div class="muted small">${UI.esc(c.status)}</div></td>
+                <td>${c.budget !== null ? `₹${c.budget.toLocaleString("en-IN")}` : "N/A"}</td>
+                <td>₹${c.spend.toLocaleString("en-IN")}</td>
+                <td>${c.budgetUtilization !== null ? `${c.budgetUtilization.toFixed(1)}%` : "N/A"}</td>
+                <td>${c.impressions.toLocaleString("en-IN")}</td>
+                <td>${c.clicks.toLocaleString("en-IN")}</td>
+                <td>${c.ctr !== null ? `${c.ctr.toFixed(2)}%` : "N/A"}</td>
+                <td>${c.cpc !== null ? `₹${c.cpc.toFixed(2)}` : "N/A"}</td>
+                <td>${c.conversions}</td>
+                <td>${c.conversionRate !== null ? `${c.conversionRate.toFixed(2)}%` : "N/A"}</td>
+                <td>${c.cpa !== null ? `₹${c.cpa.toFixed(2)}` : "N/A"}</td>
+                <td>${c.roas !== null ? `${c.roas.toFixed(2)}x` : "N/A"}</td>
+                <td><span class="badge ${c.isDemo ? "badge-amber" : "badge-emerald"}">${UI.esc(c.dataSourceLabel)}</span></td>
+              </tr>`).join("")}
+            </tbody></table></div>
+          `}
+        </div>
+      ` : ""}
+
+      ${anProTab === "growth" ? `
+        <div class="card" style="margin-bottom:14px;">
+          <div class="card-head">
+            <div><h3 class="card-title">Audience &amp; Follower Growth (${UI.esc(growth.trendDirection)})</h3><div class="muted small">${UI.esc(growth.explanation)}</div></div>
+            <select id="apGran" style="width:130px;">
+              <option value="daily" ${anProGranularity === "daily" ? "selected" : ""}>Daily</option>
+              <option value="weekly" ${anProGranularity === "weekly" ? "selected" : ""}>Weekly</option>
+              <option value="monthly" ${anProGranularity === "monthly" ? "selected" : ""}>Monthly</option>
+            </select>
+          </div>
+          <div class="grid-3" style="margin-bottom:12px;">
+            <div class="kpi-card"><span class="kpi-label">Net Follower Change</span><span class="kpi-val">${growth.netFollowerChange === null ? "N/A" : `${growth.netFollowerChange >= 0 ? "+" : ""}${growth.netFollowerChange}`}</span><span class="kpi-sub">Never inferred when missing</span></div>
+            <div class="kpi-card"><span class="kpi-label">Follower Growth %</span><span class="kpi-val">${growth.followerGrowthRate === null ? "N/A" : `${growth.followerGrowthRate >= 0 ? "+" : ""}${growth.followerGrowthRate.toFixed(2)}%`}</span><span class="kpi-sub">First to latest snapshot</span></div>
+            <div class="kpi-card"><span class="kpi-label">Engagement Growth %</span><span class="kpi-val">${growth.engGrowthRate === null ? "N/A" : `${growth.engGrowthRate >= 0 ? "+" : ""}${growth.engGrowthRate.toFixed(1)}%`}</span><span class="kpi-sub">First vs latest bucket</span></div>
+          </div>
+          ${renderTrendSvg(growth.series.map((s) => ({ date: s.period, followers: s.followers || 0 })), "followers", "#10B981", "Follower growth trend")}
+          <div class="muted small mt-8">Honesty note: Demographic &amp; audience-interest breakdowns are intentionally omitted because no live platform audience API is connected.</div>
+        </div>
+        <div class="grid-2">
+          <div class="card">
+            <h3 class="card-title">Platform Audience Growth</h3>
+            ${growth.platformGrowth.length === 0 ? UI.renderEmptyState({ badge: "Empty", title: "No follower snapshots", description: "Log follower counts in Manual Analytics Entry." }) : `<div class="table-wrap"><table><thead><tr><th>Platform</th><th>Snapshots</th><th>Latest</th><th>Net Δ</th><th>Growth %</th></tr></thead><tbody>${growth.platformGrowth.map((p) => `<tr><td><strong>${UI.esc(p.platform)}</strong></td><td>${p.snapshots}</td><td>${p.latestFollowers.toLocaleString("en-IN")}</td><td>${p.netChange === null ? "N/A" : `${p.netChange >= 0 ? "+" : ""}${p.netChange}`}</td><td>${p.growthPct === null ? "N/A" : `${p.growthPct.toFixed(2)}%`}</td></tr>`).join("")}</tbody></table></div>`}
+          </div>
+          <div class="card">
+            <h3 class="card-title">Client Audience Growth</h3>
+            ${growth.clientGrowth.length === 0 ? UI.renderEmptyState({ badge: "Empty", title: "No client snapshots", description: "Associate brands with clients and log follower counts." }) : `<div class="table-wrap"><table><thead><tr><th>Client</th><th>Snapshots</th><th>Latest</th><th>Net Δ</th><th>Growth %</th></tr></thead><tbody>${growth.clientGrowth.map((c) => `<tr><td><strong>${UI.esc(c.clientName)}</strong></td><td>${c.snapshots}</td><td>${c.latestFollowers.toLocaleString("en-IN")}</td><td>${c.netChange === null ? "N/A" : `${c.netChange >= 0 ? "+" : ""}${c.netChange}`}</td><td>${c.growthPct === null ? "N/A" : `${c.growthPct.toFixed(2)}%`}</td></tr>`).join("")}</tbody></table></div>`}
+          </div>
+        </div>
+      ` : ""}
+
+      ${anProTab === "anomalies" ? `
+        <div class="grid-2">
+          <div class="card">
+            <div class="card-head"><h3 class="card-title">Statistical Anomaly Detection</h3><span class="badge badge-violet">Mean ± 1.75σ</span></div>
+            ${!anomalies.hasEnoughData
+              ? UI.renderEmptyState({ badge: "Baseline Needed", title: "Insufficient Data", description: anomalies.reason })
+              : anomalies.anomalies.length === 0
+                ? UI.renderEmptyState({ badge: "Normal", title: "No anomalies detected", description: `All ${anomalies.analyzedRows} analyzed rows fall within ±1.75 standard deviations.` })
+                : `<div class="list-stack">${anomalies.anomalies.map((a) => `<div class="list-item" style="border-left:3px solid ${a.direction === "spike" ? "var(--emerald)" : "var(--rose)"};"><div><strong>${UI.esc(a.label)} (${UI.esc(a.direction.toUpperCase())})</strong><div class="muted small">${UI.esc(a.explanation)}</div></div><span class="badge ${a.severity === "High" ? "badge-rose" : "badge-amber"}">${UI.esc(a.severity)}</span></div>`).join("")}</div>`
+            }
+          </div>
+          <div class="card">
+            <div class="card-head">
+              <h3 class="card-title">Linear Trend Projection (OLS)</h3>
+              <select id="apFcMetric" style="width:140px;">
+                <option value="engagement" ${anProForecastMetric === "engagement" ? "selected" : ""}>Engagement</option>
+                <option value="reach" ${anProForecastMetric === "reach" ? "selected" : ""}>Reach</option>
+                <option value="clicks" ${anProForecastMetric === "clicks" ? "selected" : ""}>Clicks</option>
+              </select>
+            </div>
+            ${renderForecastSvg(forecast)}
+          </div>
+        </div>
+      ` : ""}
+    `;
+
+    $("apClient").addEventListener("change", (e) => { anProClient = e.target.value; anProBrand = "all"; renderAnalyticsPro(); });
+    $("apBrand").addEventListener("change", (e) => { anProBrand = e.target.value; renderAnalyticsPro(); });
+    $("apPlat").addEventListener("change", (e) => { anProPlatform = e.target.value; renderAnalyticsPro(); });
+    $("apCamp").addEventListener("change", (e) => { anProCampaign = e.target.value; renderAnalyticsPro(); });
+    $("apFrom").addEventListener("change", (e) => { anProFrom = e.target.value; renderAnalyticsPro(); });
+    $("apTo").addEventListener("change", (e) => { anProTo = e.target.value; renderAnalyticsPro(); });
+    $("apCmp").addEventListener("change", (e) => { anProCompare = e.target.value; renderAnalyticsPro(); });
+    $("apGroupBy")?.addEventListener("change", (e) => { anProGroupBy = e.target.value; renderAnalyticsPro(); });
+    $("apGran")?.addEventListener("change", (e) => { anProGranularity = e.target.value; renderAnalyticsPro(); });
+    $("apFcMetric")?.addEventListener("change", (e) => { anProForecastMetric = e.target.value; renderAnalyticsPro(); });
+    document.querySelectorAll("[data-ap-tab]").forEach((b) => b.addEventListener("click", () => { anProTab = b.dataset.apTab; renderAnalyticsPro(); }));
+  }
+
+  // --- V0.7: CONTENT PERFORMANCE LAB ---
+  async function renderContentLab() {
+    const [clients, brands, campaigns, posts, analytics] = await Promise.all([
+      db.repos.clients.list(),
+      db.repos.brands.list(),
+      db.repos.campaigns.list(),
+      db.repos.posts.list(),
+      db.repos.analytics.list()
+    ]);
+
+    const res = AnalyticsV7.analyzeContentPerformance({
+      analytics,
+      posts,
+      brands,
+      scorePostFn: Core.scorePost,
+      filters: {
+        clientId: labClient,
+        brandId: labBrand,
+        platform: labPlatform,
+        campaignId: labCampaign,
+        format: labFormat,
+        dateFrom: labFrom,
+        dateTo: labTo
+      }
+    });
+
+    const formats = Array.from(new Set(["Reel", "Carousel", "Static Post", "Story", ...analytics.map((r) => r.format).filter(Boolean)]));
+
+    $("appContent").innerHTML = `
+      <div class="card" style="margin-bottom:14px;">
+        <div style="display:flex; gap:10px; flex-wrap:wrap;">
+          <div class="field"><label>Client</label><select id="lbClient" style="width:155px;"><option value="all">All Clients</option>${clients.map((c) => `<option value="${UI.esc(c.id)}" ${labClient === c.id ? "selected" : ""}>${UI.esc(c.name)}</option>`).join("")}</select></div>
+          <div class="field"><label>Brand</label><select id="lbBrand" style="width:155px;"><option value="all">All Brands</option>${brands.map((b) => `<option value="${UI.esc(b.id)}" ${labBrand === b.id ? "selected" : ""}>${UI.esc(b.name)}</option>`).join("")}</select></div>
+          <div class="field"><label>Platform</label><select id="lbPlat" style="width:145px;"><option value="all">All Platforms</option>${Object.keys(Core.PLATFORM_LIMITS).map((pl) => `<option value="${pl}" ${labPlatform === pl ? "selected" : ""}>${pl}</option>`).join("")}</select></div>
+          <div class="field"><label>Format</label><select id="lbFmt" style="width:130px;"><option value="all">All Formats</option>${formats.map((f) => `<option value="${UI.esc(f)}" ${labFormat === f ? "selected" : ""}>${UI.esc(f)}</option>`).join("")}</select></div>
+          <div class="field"><label>Campaign</label><select id="lbCamp" style="width:150px;"><option value="all">All Campaigns</option>${campaigns.map((c) => `<option value="${UI.esc(c.id)}" ${labCampaign === c.id ? "selected" : ""}>${UI.esc(c.name)}</option>`).join("")}</select></div>
+          <div class="field"><label>From</label><input type="date" id="lbFrom" value="${UI.esc(labFrom)}" style="width:134px;" /></div>
+          <div class="field"><label>To</label><input type="date" id="lbTo" value="${UI.esc(labTo)}" style="width:134px;" /></div>
+        </div>
+      </div>
+
+      <div class="grid-4" style="margin-bottom:14px;">
+        <div class="kpi-card"><span class="kpi-label">Analyzed Entries</span><span class="kpi-val">${res.totalAnalyzed}</span><span class="kpi-sub">Active days: ${res.consistency.activeDays}</span></div>
+        <div class="kpi-card"><span class="kpi-label">Cadence / Week</span><span class="kpi-val">${res.consistency.entriesPerWeek}</span><span class="kpi-sub">Span: ${res.consistency.spanDays} day(s)</span></div>
+        <div class="kpi-card"><span class="kpi-label">High + Standout (&ge;3% ER)</span><span class="kpi-val">${res.distribution.high + res.distribution.standout}</span><span class="kpi-sub">Standout (&ge;6%): ${res.distribution.standout}</span></div>
+        <div class="kpi-card"><span class="kpi-label">Matched Quality Posts</span><span class="kpi-val">${res.hookCorrelationCount}</span><span class="kpi-sub">With CTA flag: ${res.ctaAvailableCount}</span></div>
+      </div>
+
+      <div class="grid-2" style="margin-bottom:14px;">
+        <div class="card">
+          <h3 class="card-title">Top-Performing Posts (by ER%)</h3>
+          ${res.topPosts.length === 0 ? UI.renderEmptyState({ badge: "Empty", title: "No content metrics", description: "Log or import analytics entries." }) : `<div class="table-wrap"><table><thead><tr><th>Title</th><th>Platform</th><th>Format</th><th>ER%</th><th>Eng.</th><th>Quality</th></tr></thead><tbody>${res.topPosts.map((p) => `<tr><td><strong>${UI.esc(p.title)}</strong></td><td>${UI.esc(p.platform)}</td><td>${UI.esc(p.format)}</td><td>${p.erByReach.toFixed(2)}%</td><td>${p.engagement}</td><td>${p.qualityScore !== null ? `${p.qualityScore}/100` : "—"}</td></tr>`).join("")}</tbody></table></div>`}
+        </div>
+        <div class="card">
+          <h3 class="card-title">Lowest-Performing Posts (by ER%)</h3>
+          ${res.lowestPosts.length === 0 ? UI.renderEmptyState({ badge: "Empty", title: "No content metrics", description: "Log or import analytics entries." }) : `<div class="table-wrap"><table><thead><tr><th>Title</th><th>Platform</th><th>Format</th><th>ER%</th><th>Eng.</th><th>Source</th></tr></thead><tbody>${res.lowestPosts.map((p) => `<tr><td><strong>${UI.esc(p.title)}</strong></td><td>${UI.esc(p.platform)}</td><td>${UI.esc(p.format)}</td><td>${p.erByReach.toFixed(2)}%</td><td>${p.engagement}</td><td><span class="badge badge-amber">${UI.esc(p.sourceLabel)}</span></td></tr>`).join("")}</tbody></table></div>`}
+        </div>
+      </div>
+
+      <div class="grid-3" style="margin-bottom:14px;">
+        <div class="card">
+          <h3 class="card-title">Format Comparison</h3>
+          ${res.formatComparison.length === 0 ? `<p class="muted small">No data.</p>` : `<div class="table-wrap"><table><thead><tr><th>Format</th><th>Count</th><th>Avg ER%</th></tr></thead><tbody>${res.formatComparison.map((f) => `<tr><td><strong>${UI.esc(f.format)}</strong></td><td>${f.count}</td><td>${f.avgEr.toFixed(2)}%</td></tr>`).join("")}</tbody></table></div>`}
+        </div>
+        <div class="card">
+          <h3 class="card-title">Content Pillar Comparison</h3>
+          ${res.pillarComparison.length === 0 ? `<p class="muted small">No data.</p>` : `<div class="table-wrap"><table><thead><tr><th>Pillar</th><th>Count</th><th>Avg ER%</th></tr></thead><tbody>${res.pillarComparison.map((p) => `<tr><td><strong>${UI.esc(p.pillar)}</strong></td><td>${p.count}</td><td>${p.avgEr.toFixed(2)}%</td></tr>`).join("")}</tbody></table></div>`}
+        </div>
+        <div class="card">
+          <h3 class="card-title">ER Distribution</h3>
+          <div class="list-stack mt-8">
+            <div class="list-item"><span>Standout (&ge; 6% ER)</span><strong>${res.distribution.standout}</strong></div>
+            <div class="list-item"><span>High (3% – 6% ER)</span><strong>${res.distribution.high}</strong></div>
+            <div class="list-item"><span>Moderate (1% – 3% ER)</span><strong>${res.distribution.moderate}</strong></div>
+            <div class="list-item"><span>Low (&lt; 1% ER)</span><strong>${res.distribution.low}</strong></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-head"><h3 class="card-title">Observed Patterns (Correlation vs. Causation)</h3><span class="badge badge-violet">Analytical Guardrail</span></div>
+        ${res.explanations.length === 0
+          ? `<p class="muted small">Log at least 2 formats or linked Content Studio posts to surface observed correlation patterns.</p>`
+          : `<ul class="muted small" style="padding-left:18px; margin:0;">${res.explanations.map((e) => `<li style="margin-bottom:6px;">${UI.esc(e)}</li>`).join("")}</ul>`
+        }
+      </div>
+    `;
+
+    $("lbClient").addEventListener("change", (e) => { labClient = e.target.value; renderContentLab(); });
+    $("lbBrand").addEventListener("change", (e) => { labBrand = e.target.value; renderContentLab(); });
+    $("lbPlat").addEventListener("change", (e) => { labPlatform = e.target.value; renderContentLab(); });
+    $("lbFmt").addEventListener("change", (e) => { labFormat = e.target.value; renderContentLab(); });
+    $("lbCamp").addEventListener("change", (e) => { labCampaign = e.target.value; renderContentLab(); });
+    $("lbFrom").addEventListener("change", (e) => { labFrom = e.target.value; renderContentLab(); });
+    $("lbTo").addEventListener("change", (e) => { labTo = e.target.value; renderContentLab(); });
   }
 
   // --- 10. CONTENT ASSISTANT ---
@@ -2496,7 +2896,8 @@
       "Client Performance Report",
       "Brand Performance Report",
       "Campaign Report",
-      "Content Performance Report"
+      "Content Performance Report",
+      "Monthly Marketing Intelligence Report"
     ];
 
     $("appContent").innerHTML = `
@@ -2840,6 +3241,8 @@
     if (route === "media") return renderMedia();
     if (route === "campaigns") return renderCampaigns();
     if (route === "analytics") return renderAnalytics();
+    if (route === "analytics-pro") return renderAnalyticsPro();
+    if (route === "content-lab") return renderContentLab();
     if (route === "hashtags") return renderHashtags();
     if (route === "competitors") return renderCompetitors();
     if (route === "approvals") return renderApprovals();

@@ -1,4 +1,4 @@
-const CACHE_NAME = "socialpulse-shell-v1";
+const CACHE_NAME = "socialpulse-shell-v0.7.1";
 const STATIC_SHELL = [
   "./",
   "./index.html",
@@ -8,6 +8,9 @@ const STATIC_SHELL = [
   "./js/db.js",
   "./js/core.js",
   "./js/analytics-engine.js",
+  "./js/analytics-v7.js",
+  "./js/intelligence.js",
+  "./js/agency-engine.js",
   "./js/assistant.js",
   "./js/backup.js",
   "./js/integrations.js",
@@ -36,13 +39,21 @@ self.addEventListener("message", (event) => {
   }
 });
 
-// Cache-first ONLY for static shell assets; never cache user-generated data or external API calls
+// Network-first with cache fallback for static shell assets; never cache user-generated data
 self.addEventListener("fetch", (event) => {
   if (event.request.method !== "GET") return;
   const url = new URL(event.request.url);
   if (url.origin !== self.location.origin) return;
 
   event.respondWith(
-    caches.match(event.request).then((cached) => cached || fetch(event.request))
+    fetch(event.request)
+      .then((res) => {
+        if (res && res.ok && STATIC_SHELL.some((p) => url.pathname.endsWith(p.replace(/^\.\//, "")))) {
+          const copy = res.clone();
+          caches.open(CACHE_NAME).then((cache) => cache.put(event.request, copy));
+        }
+        return res;
+      })
+      .catch(() => caches.match(event.request))
   );
 });

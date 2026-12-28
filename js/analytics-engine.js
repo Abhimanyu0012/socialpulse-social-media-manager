@@ -219,6 +219,10 @@
       followers: findIdx(["follower"]),
       linkClicks: findIdx(["click"]),
       videoViews: findIdx(["view"]),
+      spend: findIdx(["spend", "cost", "budget"]),
+      conversions: findIdx(["conv", "lead", "purchase"]),
+      revenue: findIdx(["rev", "sales", "value"]),
+      pillar: findIdx(["pillar", "theme"]),
       postTitle: findIdx(["title", "post"]),
       format: findIdx(["format", "type"])
     };
@@ -260,6 +264,11 @@
         followers: map.followers >= 0 ? n(String(cols[map.followers] || "").replace(/,/g, "")) : 0,
         linkClicks: map.linkClicks >= 0 ? n(cols[map.linkClicks]) : 0,
         videoViews: map.videoViews >= 0 ? n(cols[map.videoViews]) : 0,
+        spend: map.spend >= 0 ? n(String(cols[map.spend] || "").replace(/,/g, "")) : 0,
+        conversions: map.conversions >= 0 ? n(cols[map.conversions]) : 0,
+        revenue: map.revenue >= 0 && cols[map.revenue] !== "" ? n(String(cols[map.revenue] || "").replace(/,/g, "")) : undefined,
+        pillar: map.pillar >= 0 ? (cols[map.pillar] || "") : "",
+        sourceType: "imported",
         source: "CSV Import"
       };
 
@@ -563,6 +572,7 @@
       topPosts,
       underperformingPosts,
       campaignComparison: dash.campaignComparison,
+      platformBreakdown: dash.platformBreakdown,
       trends: dash.trends,
       previousPeriod,
       missingMetrics,

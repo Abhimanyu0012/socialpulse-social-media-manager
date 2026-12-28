@@ -204,9 +204,11 @@
     const statusMap = new Map((existingRecommendations || []).map((r) => [r.recKey || r.id, r]));
     const generated = [];
 
-    const addRec = (rec) => {
+      const addRec = (rec) => {
       const saved = statusMap.get(rec.recKey);
       generated.push({
+        confidence: "Moderate",
+        comparisonPeriod: rec.comparisonPeriod || "Current recorded window",
         ...rec,
         id: saved?.id || rec.recKey,
         status: saved?.status && REC_STATUSES.includes(saved.status) ? saved.status : "New"
@@ -300,11 +302,54 @@
         }
       }
 
-      // 3. Historical engagement & format performance
+      // 3. Historical engagement, period comparison & format performance
       if (bAn.length > 0) {
         const reach = bAn.reduce((s, r) => s + n(r.reach), 0);
         const eng = bAn.reduce((s, r) => s + calcRowEng(r), 0);
         const er = reach > 0 ? (eng / reach) * 100 : 0;
+        if (bAn.length >= 4) {
+          const sorted = [...bAn].sort((a, b) => String(a.date || "").localeCompare(String(b.date || "")));
+          const mid = Math.floor(sorted.length / 2);
+          const early = sorted.slice(0, mid);
+          const late = sorted.slice(mid);
+          const eReach = early.reduce((s, r) => s + n(r.reach), 0);
+          const eEng = early.reduce((s, r) => s + calcRowEng(r), 0);
+          const lReach = late.reduce((s, r) => s + n(r.reach), 0);
+          const lEng = late.reduce((s, r) => s + calcRowEng(r), 0);
+          const eEr = eReach > 0 ? (eEng / eReach) * 100 : 0;
+          const lEr = lReach > 0 ? (lEng / lReach) * 100 : 0;
+          if (eEr > 0 && lEr < eEr * 0.8) {
+            addRec({
+              recKey: `rec_eng_drop_${brand.id}`,
+              title: "Engagement rate declined vs earlier window",
+              reason: `${brand.name} ER dropped from ${eEr.toFixed(2)}% to ${lEr.toFixed(2)}% in the more recent half of logged rows.`,
+              evidence: `Earlier ${early.length} rows (${eEr.toFixed(2)}% ER) vs Recent ${late.length} rows (${lEr.toFixed(2)}% ER).`,
+              comparisonPeriod: `${early[0].date}..${early[early.length - 1].date} vs ${late[0].date}..${late[late.length - 1].date}`,
+              priority: "High",
+              confidence: bAn.length >= 6 ? "High" : "Moderate",
+              suggestedAction: "Inspect recent hooks and formats in Content Lab and refresh top-performing pillars.",
+              brandId: brand.id,
+              brandName: brand.name,
+              clientId: client?.id || "",
+              clientName: client?.name || "Standalone Brand"
+            });
+          } else if (eEr > 0 && lEr > eEr * 1.2) {
+            addRec({
+              recKey: `rec_eng_gain_${brand.id}`,
+              title: "Engagement rate improved vs earlier window",
+              reason: `${brand.name} ER rose from ${eEr.toFixed(2)}% to ${lEr.toFixed(2)}% in the more recent half of logged rows.`,
+              evidence: `Earlier ${early.length} rows (${eEr.toFixed(2)}% ER) vs Recent ${late.length} rows (${lEr.toFixed(2)}% ER).`,
+              comparisonPeriod: `${early[0].date}..${early[early.length - 1].date} vs ${late[0].date}..${late[late.length - 1].date}`,
+              priority: "Low",
+              confidence: bAn.length >= 6 ? "High" : "Moderate",
+              suggestedAction: "Document winning hook/format patterns from recent posts and replicate across the calendar.",
+              brandId: brand.id,
+              brandName: brand.name,
+              clientId: client?.id || "",
+              clientName: client?.name || "Standalone Brand"
+            });
+          }
+        }
         if (reach > 0 && er < 2.5) {
           addRec({
             recKey: `rec_format_${brand.id}`,
@@ -351,7 +396,25 @@
               reason: `Campaign "${camp.name}" recorded ${cEr.toFixed(2)}% ER across ${cRows.length} tracked row(s).`,
               evidence: `${cEng} engagements / ${cReach.toLocaleString("en-IN")} reach.`,
               priority: "High",
+              confidence: cRows.length >= 3 ? "High" : "Low",
               suggestedAction: "Audit creative hooks and target audience alignment inside Campaign Manager.",
+              brandId: brand.id,
+              brandName: brand.name,
+              clientId: client?.id || "",
+              clientName: client?.name || "Standalone Brand"
+            });
+          }
+          const cClicks = cRows.reduce((s, r) => s + n(r.linkClicks), 0);
+          const cConv = cRows.reduce((s, r) => s + n(r.conversions), 0);
+          if (cClicks >= 20 && cConv === 0 && cRows.some((r) => n(r.spend) > 0)) {
+            addRec({
+              recKey: `rec_conv_${camp.id}`,
+              title: "High clicks but zero logged conversions",
+              reason: `Campaign "${camp.name}" generated ${cClicks} clicks with 0 recorded conversions.`,
+              evidence: `${cClicks} clicks across ${cRows.length} campaign row(s).`,
+              priority: "High",
+              confidence: "Moderate",
+              suggestedAction: "Verify landing page speed, offer match, and conversion tracking.",
               brandId: brand.id,
               brandName: brand.name,
               clientId: client?.id || "",
