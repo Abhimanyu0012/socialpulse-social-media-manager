@@ -2114,7 +2114,8 @@
     });
 
     $("btnSettingsTheme").addEventListener("click", () => {
-      const next = DB.setThemePreference(DB.getThemePreference() === "dark" ? "light" : "dark");
+      const isLight = document.documentElement.getAttribute("data-theme") === "light";
+      const next = DB.setThemePreference(isLight ? "dark" : "light");
       applyTheme(next);
       renderSettings();
       UI.toast(`Switched to ${next} mode`);
@@ -2889,7 +2890,8 @@
     });
 
     $("btnThemeToggle").addEventListener("click", () => {
-      const next = DB.setThemePreference(DB.getThemePreference() === "dark" ? "light" : "dark");
+      const isLight = document.documentElement.getAttribute("data-theme") === "light";
+      const next = DB.setThemePreference(isLight ? "dark" : "light");
       applyTheme(next);
       UI.toast(`Theme: ${next}`);
     });
