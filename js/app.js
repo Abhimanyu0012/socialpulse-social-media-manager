@@ -298,10 +298,10 @@
               <div class="card" style="padding:14px; background:var(--surface-2); border-left:4px solid ${b.primaryColor || "#f4bc68"};">
                 <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:10px; flex-wrap:wrap;">
                   <div style="display:flex; gap:10px; align-items:center;">
-                    <div class="brand-avatar">${b.logoDataUrl ? `<img src="${b.logoDataUrl}" alt="${b.name}" />` : b.name.slice(0, 2).toUpperCase()}</div>
+                    <div class="brand-avatar">${UI.safeUrl(b.logoDataUrl, true) ? `<img src="${UI.esc(UI.safeUrl(b.logoDataUrl, true))}" alt="${UI.esc(b.name)}" />` : UI.esc((b.name || "SP").slice(0, 2).toUpperCase())}</div>
                     <div>
-                      <strong>${b.name}</strong> ${b.isDemo ? `<span class="badge badge-amber">DEMO</span>` : ""}
-                      <div class="muted small">${b.handle || "No handle"} · ${b.industry || "General"}</div>
+                      <strong>${UI.esc(b.name)}</strong> ${b.isDemo ? `<span class="badge badge-amber">DEMO</span>` : ""}
+                      <div class="muted small">${UI.esc(b.handle || "No handle")} · ${UI.esc(b.industry || "General")}</div>
                     </div>
                   </div>
                   <div style="display:flex; gap:6px;">
@@ -536,14 +536,14 @@
             </div>
             <div class="feed-preview">
               <div class="fp-head">
-                <strong>${brand.handle || brand.name}</strong>
-                <span class="badge ${Core.statusBadgeClass($("poStatus")?.value || activePost?.status || "Draft")}" id="fpStatusBadge">${activePost?.status || "Draft"}</span>
+                <strong>${UI.esc(brand.handle || brand.name)}</strong>
+                <span class="badge ${Core.statusBadgeClass($("poStatus")?.value || activePost?.status || "Draft")}" id="fpStatusBadge">${UI.esc(activePost?.status || "Draft")}</span>
               </div>
               <div class="fp-media" id="fpMediaBox">
-                ${previewItem
+                ${previewItem && UI.safeUrl(previewItem.dataUrl, true)
                   ? (previewItem.kind === "video"
-                      ? `<video src="${previewItem.dataUrl}" controls></video>`
-                      : `<img src="${previewItem.dataUrl}" alt="${previewItem.name}" />`)
+                      ? `<video src="${UI.esc(UI.safeUrl(previewItem.dataUrl, true))}" controls></video>`
+                      : `<img src="${UI.esc(UI.safeUrl(previewItem.dataUrl, true))}" alt="${UI.esc(previewItem.name)}" />`)
                   : `<span class="muted small">Attach media to preview image / carousel</span>`
                 }
                 ${attachedMedia.length > 1
@@ -1828,13 +1828,19 @@
     $("btnCommitAnCsv")?.addEventListener("click", async () => {
       if (!csvPreviewState || !csvPreviewState.validRows.length) return;
       const campId = $("anCsvCamp")?.value || "";
-      for (const row of csvPreviewState.validRows) {
-        await db.repos.analytics.create({ ...row, brandId: brand.id, campaignId: campId || row.campaignId || "" });
+      let savedCount = 0;
+      try {
+        for (const row of csvPreviewState.validRows) {
+          await db.repos.analytics.create({ ...row, brandId: brand.id, campaignId: campId || row.campaignId || "" });
+          savedCount++;
+        }
+        await Core.logActivity(db, { brandId: brand.id, action: `Imported ${savedCount} analytics CSV rows`, category: "analytics" });
+        UI.toast(`Imported ${savedCount} rows (skipped ${csvPreviewState.duplicates.length} duplicates)`);
+        csvPreviewState = null;
+        renderAnalytics();
+      } catch (err) {
+        UI.toast(`Import interrupted after ${savedCount} row(s): ${err?.message || "Storage error"}`);
       }
-      await Core.logActivity(db, { brandId: brand.id, action: `Imported ${csvPreviewState.validRows.length} analytics CSV rows`, category: "analytics" });
-      UI.toast(`Imported ${csvPreviewState.validRows.length} rows (skipped ${csvPreviewState.duplicates.length} duplicates)`);
-      csvPreviewState = null;
-      renderAnalytics();
     });
   }
 
@@ -3286,10 +3292,24 @@
       renderRoute();
     });
 
+    let searchTimer = null;
     $("searchInput").addEventListener("input", (e) => {
       searchQuery = e.target.value;
-      const r = getRoute();
-      if (["dashboard", "calendar", "media", "hashtags", "competitors"].includes(r)) renderRoute();
+      clearTimeout(searchTimer);
+      searchTimer = setTimeout(() => {
+        const r = getRoute();
+        if (["dashboard", "calendar", "media", "hashtags", "competitors"].includes(r)) renderRoute();
+      }, 180);
+    });
+
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") {
+        $("sidebar")?.classList.remove("open");
+        const modal = document.getElementById("spModal");
+        if (modal?.classList.contains("open")) {
+          document.getElementById("spModalCancel")?.click();
+        }
+      }
     });
 
     $("btnThemeToggle").addEventListener("click", () => {

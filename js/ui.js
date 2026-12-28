@@ -10,6 +10,15 @@ window.SocialPulseUI = (() => {
       .replace(/'/g, "&#39;");
   }
 
+  function safeUrl(val, allowDataMedia = false) {
+    const raw = String(val ?? "").trim();
+    if (!raw) return "";
+    if (allowDataMedia && /^data:(image|video)\/[a-z0-9.+-]+;base64,/i.test(raw)) return raw;
+    if (/^https?:\/\//i.test(raw)) return raw;
+    if (/^[#\/]/.test(raw) && !/^\/\//.test(raw)) return raw;
+    return "";
+  }
+
   function toast(msg) {
     const el = document.getElementById("spToast");
     if (!el) return;
@@ -23,7 +32,7 @@ window.SocialPulseUI = (() => {
     return `
       <div class="loading-state" role="status">
         <div class="spinner"></div>
-        <p class="muted">${message}</p>
+        <p class="muted">${esc(message)}</p>
       </div>
     `;
   }
@@ -31,9 +40,9 @@ window.SocialPulseUI = (() => {
   function renderEmptyState({ badge = "Empty", title, description, actionHtml = "" }) {
     return `
       <div class="empty-state">
-        <span class="badge badge-violet">${badge}</span>
-        <h3>${title}</h3>
-        <p>${description}</p>
+        <span class="badge badge-violet">${esc(badge)}</span>
+        <h3>${esc(title)}</h3>
+        <p>${esc(description)}</p>
         ${actionHtml}
       </div>
     `;
@@ -64,5 +73,5 @@ window.SocialPulseUI = (() => {
     });
   }
 
-  return { esc, toast, renderLoading, renderEmptyState, confirmDialog };
+  return { esc, safeUrl, toast, renderLoading, renderEmptyState, confirmDialog };
 })();

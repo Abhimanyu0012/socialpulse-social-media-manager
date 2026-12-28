@@ -112,11 +112,14 @@
     }
     _tx(store, mode, fn) {
       return new Promise((resolve, reject) => {
+        if (!this.db) return reject(new Error("IndexedDB not initialized"));
         const tx = this.db.transaction(store, mode);
         const os = tx.objectStore(store);
         const req = fn(os);
         req.onsuccess = () => resolve(req.result);
-        req.onerror = () => reject(req.error);
+        req.onerror = () => reject(req.error || new Error("IndexedDB request failed"));
+        tx.onabort = () => reject(tx.error || new Error("IndexedDB transaction aborted"));
+        tx.onerror = () => reject(tx.error || new Error("IndexedDB transaction error"));
       });
     }
     getAll(store) { return this._tx(store, "readonly", (os) => os.getAll()); }

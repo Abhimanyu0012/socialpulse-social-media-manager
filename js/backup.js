@@ -72,28 +72,58 @@
     const check = validateBackupPayload(payload);
     if (!check.valid) throw new Error(check.error);
 
-    if (mode === "replace") {
-      await db.clearAll();
-    }
-
-    let imported = 0;
-    let skipped = 0;
+    // Pre-validate all incoming store records before mutating any existing data
     for (const storeName of db.stores) {
       const incoming = Array.isArray(payload.stores[storeName]) ? payload.stores[storeName] : [];
-      const existing = await db.repos[storeName].list();
-      const existingIds = new Set(existing.map((r) => r.id));
-
       for (const item of incoming) {
-        if (mode === "merge" && item.id && existingIds.has(item.id)) {
-          skipped++;
-          continue;
+        if (!item || typeof item !== "object") {
+          throw new Error(`Invalid record object in store "${storeName}".`);
         }
-        await db.repos[storeName].create({ ...item });
-        imported++;
+        if (storeName === "brands" && !String(item.name || "").trim()) {
+          throw new Error("Backup contains a brand missing required 'name'.");
+        }
+        if (storeName === "clients" && !String(item.name || "").trim()) {
+          throw new Error("Backup contains a client missing required 'name'.");
+        }
       }
     }
 
-    return { mode, imported, skipped };
+    const snapshot = mode === "replace" ? await exportWorkspace(db) : null;
+
+    try {
+      if (mode === "replace") {
+        await db.clearAll();
+      }
+
+      let imported = 0;
+      let skipped = 0;
+      for (const storeName of db.stores) {
+        const incoming = Array.isArray(payload.stores[storeName]) ? payload.stores[storeName] : [];
+        const existing = await db.repos[storeName].list();
+        const existingIds = new Set(existing.map((r) => r.id));
+
+        for (const item of incoming) {
+          if (mode === "merge" && item.id && existingIds.has(item.id)) {
+            skipped++;
+            continue;
+          }
+          await db.repos[storeName].create({ ...item });
+          imported++;
+        }
+      }
+
+      return { mode, imported, skipped };
+    } catch (err) {
+      if (snapshot) {
+        await db.clearAll();
+        for (const storeName of db.stores) {
+          for (const item of snapshot.stores[storeName] || []) {
+            await db.repos[storeName].create({ ...item });
+          }
+        }
+      }
+      throw err;
+    }
   }
 
   return {

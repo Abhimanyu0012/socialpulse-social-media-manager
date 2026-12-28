@@ -1,4 +1,4 @@
-const CACHE_NAME = "socialpulse-shell-v0.7.1";
+const CACHE_NAME = "socialpulse-shell-v0.8.0";
 const STATIC_SHELL = [
   "./",
   "./index.html",
